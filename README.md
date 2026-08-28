@@ -23,6 +23,14 @@
 \`\`\`bash
 \`\`\`
 
+## 役割分担
+
+- フロントエンド: `app/page.tsx`で入力、画面遷移、APIレスポンス表示を担当します。
+- API: `app/api/analyze/route.ts`でJSONの入力検証とHTTPレスポンスを担当します。
+- バックエンドロジック: `lib/analysis.ts`と`lib/calculator.ts`でDp、MBTI、分析文を計算します。クライアントの計算済みポイントは信用せず、使用時間の入力から再計算します。
+
+分析APIには、`rows`、`period`、`answers`をJSONでPOSTします。レスポンスには`total`、`mbti`、`insight`が含まれます。
+
 ## チーム
 | 役割 | 名前 | GitHub |
 | --- | --- | --- |

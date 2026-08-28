@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { analyze } from './analysis';
 import { dailyHours, makeRow, mbtiFor, parseDuration, totalPoints } from './calculator';
 
 describe('ドパガキ計算', () => {
@@ -22,6 +23,11 @@ describe('ドパガキ計算', () => {
     expect(totalPoints([after])).toBe(-5);
   });
   it('アプリ名の個別ルールをジャンルより優先する', () => expect(makeRow({ id: '1', appName: 'YouTube', durationText: '1時間', hours: 1, genre: '未分類' }).rate).toBe(7));
+  it('分析時は表示値ではなく入力時間から再計算する', () => expect(analyze({
+    rows: [makeRow({ id: '1', appName: 'TikTok', durationText: '30分', hours: 99, genre: 'TikTok' })],
+    period: 'daily',
+    answers: [],
+  }).total).toBe(5));
   it('4軸の回答から16通りのMBTIコードを判定する', () => expect(mbtiFor([
     { axis: 'F', points: 2 }, { axis: 'S', points: 2 }, { axis: 'R', points: 2 }, { axis: 'N', points: 2 },
   ])).toBe('FSRN'));
