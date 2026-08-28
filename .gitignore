@@ -1,0 +1,29 @@
+# Node.js
+node_modules/
+
+# Next.js
+.next/
+out/
+
+# APIキー・環境変数
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# ログ
+*.log
+npm-debug.log*
+
+# 一時ファイル・アップロード画像
+uploads/
+temp/
+tmp/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# TypeScriptのキャッシュ
+*.tsbuildinfo
