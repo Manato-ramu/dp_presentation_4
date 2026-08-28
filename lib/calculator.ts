@@ -57,6 +57,9 @@ export type MbtiAxis = 'F' | 'D' | 'S' | 'P' | 'R' | 'A' | 'N' | 'M';
 export type MbtiAnswer = { axis: MbtiAxis; points: number };
 
 export const MBTI_QUESTIONS = [
+  { question: 'スマホを使うとき、どちらに近い？', options: [{ label: 'ひとつのことをじっくり続ける', axis: 'F', points: 2 }, { label: 'だいたいひとつに集中する', axis: 'F', points: 1 }, { label: 'いくつかを並行して進める', axis: 'D', points: 1 }, { label: '次々と興味を切り替える', axis: 'D', points: 2 }] },
+  { question: '新しいアプリを見つけたら？', options: [{ label: '今のアプリを深く使いこむ', axis: 'F', points: 2 }, { label: '今の使い方を少し工夫する', axis: 'F', points: 1 }, { label: 'いくつか試して比べる', axis: 'D', points: 1 }, { label: 'すぐ別のアプリも探す', axis: 'D', points: 2 }] },
+  { question: '自由時間の過ごし方は？', options: [{ label: '好きなことを長く楽しむ', axis: 'F', points: 2 }, { label: 'ひとつを中心に楽しむ', axis: 'F', points: 1 }, { label: '複数のことを少しずつ楽しむ', axis: 'D', points: 1 }, { label: 'その時の気分で次々変える', axis: 'D', points: 2 }] },
   { question: '一番集中できる時間帯は？', options: [{ label: '🌙 夜（20時以降）', axis: 'N', points: 2 }, { label: '夕方', axis: 'N', points: 1 }, { label: '午前', axis: 'M', points: 1 }, { label: '朝', axis: 'M', points: 2 }] },
   { question: '寝る前の30分は何をすることが多い？', options: [{ label: 'ショート動画・SNS', axis: 'N', points: 2 }, { label: 'YouTube・ゲーム', axis: 'N', points: 1 }, { label: '読書', axis: 'M', points: 1 }, { label: 'すぐ寝る', axis: 'M', points: 2 }] },
   { question: '休日の起床時間は？', options: [{ label: '10時以降', axis: 'N', points: 2 }, { label: '9時頃', axis: 'N', points: 1 }, { label: '8時頃', axis: 'M', points: 1 }, { label: '7時以前', axis: 'M', points: 2 }] },
