@@ -78,3 +78,34 @@ export function mbtiFor(answers: MbtiAnswer[]): string {
   }, { F: 0, D: 0, S: 0, P: 0, R: 0, A: 0, N: 0, M: 0 });
   return `${scores.F >= scores.D ? 'F' : 'D'}${scores.S >= scores.P ? 'S' : 'P'}${scores.R >= scores.A ? 'R' : 'A'}${scores.N >= scores.M ? 'N' : 'M'}`;
 }
+
+export type PersonalityType = {
+  code: string;
+  name: string;
+  trait: string;
+};
+
+export const PERSONALITY_TYPE_ROWS: PersonalityType[] = [
+  { code: 'FSRN', name: '沼る不健康', trait: 'ひとつの娯楽に深く入り込み、深夜に長時間使いやすい' },
+  { code: 'FSRM', name: '沼る健全', trait: 'ひとつの娯楽に集中し、健全な時間帯に使いやすい' },
+  { code: 'FSAN', name: '集中派不健康', trait: 'ひとつのことに集中できるが、深夜に使いやすい' },
+  { code: 'FSAM', name: '集中派健全', trait: '集中力があり、健全な時間帯に使いやすい' },
+  { code: 'FPRN', name: 'マイペース深夜活動', trait: 'ひとつに集中するが、深夜に流されやすい' },
+  { code: 'FPRM', name: 'マイペース健全', trait: '健全な時間帯に集中するが、気分次第で長引きやすい' },
+  { code: 'FPAN', name: '計画派不健康', trait: '目的を持って集中できるが、深夜に活動しやすい' },
+  { code: 'FPAM', name: '計画派健全', trait: '目的意識と集中力があり、時間管理もしやすい' },
+  { code: 'DSRN', name: 'はしご型不健康', trait: '複数の娯楽を切り替え、深夜に長時間使いやすい' },
+  { code: 'DSRM', name: 'はしご型健全', trait: '複数のアプリを使うが、健全な時間帯に収まりやすい' },
+  { code: 'DSAN', name: '探索型不健康', trait: '深夜に情報や娯楽を探し続けやすい' },
+  { code: 'DSAM', name: '探索型健全', trait: '複数のアプリを使うが、目的を持って利用しやすい' },
+  { code: 'DPRN', name: '気分屋不健康', trait: '複数の娯楽を気分で切り替え、深夜に流されやすい' },
+  { code: 'DPRM', name: '気分屋健全', trait: '興味は移り変わるが、健全な時間帯に使いやすい' },
+  { code: 'DPAN', name: 'スマート探索不健康', trait: '複数の用途を使い分けるが、深夜に活動しやすい' },
+  { code: 'DPAM', name: 'スマートマルチ健全', trait: '複数の用途を効率よく使い分け、時間管理もしやすい' },
+];
+
+export const PERSONALITY_TYPES: Record<string, PersonalityType> = Object.fromEntries(PERSONALITY_TYPE_ROWS.map((type) => [type.code, type]));
+
+export function personalityTypeOf(code: string): PersonalityType {
+  return PERSONALITY_TYPES[code] ?? { code, name: 'タイプ未定義', trait: '該当するタイプが見つかりませんでした。' };
+}

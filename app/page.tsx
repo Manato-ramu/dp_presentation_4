@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import type { AnalyzeResult } from '../lib/analysis';
-import { GENRES, MBTI_QUESTIONS, makeRow, mbtiFor, totalPoints, type Genre, type MbtiAnswer, type Period, type ScreenTimeRow } from '../lib/calculator';
+import { GENRES, MBTI_QUESTIONS, PERSONALITY_TYPE_ROWS, makeRow, mbtiFor, personalityTypeOf, totalPoints, type Genre, type MbtiAnswer, type Period, type ScreenTimeRow } from '../lib/calculator';
 
 const periodLabels: Record<Period, string> = { daily: '1日', average: '日平均', weekly: '1週間' };
 const APP_GENRES: Record<string, Genre> = { TikTok: 'TikTok', YouTube: 'YouTube', ゲーム: 'ゲーム', 'Twitter（現X）': 'Twitter（現X）', ニコニコ動画: 'ニコニコ動画', Instagram: 'Instagram', BeReal: 'BeReal', Setlog: 'Setlog', 音楽系: '音楽系', 漫画系: '漫画系', ストリーミング配信系: 'ストリーミング配信系', '本・読書系': '本・読書系', '新聞・ニュース系': '新聞・ニュース系', '運動・フィットネス系': '運動・フィットネス系', '勉強・学習系': '勉強・学習系' };
@@ -46,6 +46,8 @@ export default function Home() {
   const displayMbti = analysisResult?.mbti ?? mbti;
   const insight = analysisResult?.insight;
   const axisSummary = useMemo(() => buildAxisSummary(answers), [answers]);
+  const typeProfile = personalityTypeOf(displayMbti);
+  const currentTypeCode = displayMbti.toUpperCase();
   const impactRows = useMemo(() => [...rows].map((row) => ({ ...row, impact: Math.abs(row.points) })).sort((a, b) => b.impact - a.impact).slice(0, 3), [rows]);
   const impactTotal = impactRows.reduce((sum, row) => sum + row.impact, 0) || 1;
   const impactChart = useMemo(() => {
@@ -121,8 +123,8 @@ export default function Home() {
 
     {screen === 'quiz' && <section className="quiz"><div className="section-heading"><div><p className="kicker">STEP 3 / MBTI</p><h2>あなたのタイプを<br />見つけよう。</h2></div><span className="step-dot">03</span></div><div className="notice">{MBTI_QUESTIONS.length}問に答えると、4つの軸からドパガキMBTIを判定します。</div>{error && <p className="error" role="alert">{error}</p>}{MBTI_QUESTIONS.map((item, index) => <fieldset className="question" key={item.question}><legend>Q{index + 1}. {item.question}</legend><div className="answer-grid">{item.options.map((option) => <label className={`answer-option ${answers[index]?.axis === option.axis && answers[index]?.points === option.points ? 'selected' : ''}`} key={option.label}><input type="radio" name={`q-${index}`} checked={answers[index]?.axis === option.axis && answers[index]?.points === option.points} onChange={() => setAnswers((current) => ({ ...current, [index]: { axis: option.axis, points: option.points } }))} />{option.label}</label>)}</div></fieldset>)}<button className="button button-primary full" disabled={Object.keys(answers).length < MBTI_QUESTIONS.length} onClick={() => void showResult()}>結果を見る　→</button><button className="text-button" onClick={() => setScreen('review')}>← Dp入力に戻る</button></section>}
 
-    {screen === 'result' && insight && <section className="result"><p className="kicker">YOUR RESULT</p><h2>診断結果</h2><div className={`score-card result-score result-intensity-${resultIntensity(displayTotal)}`}><span>1日あたりのドパガキポイント</span><strong>{displayTotal.toFixed(1)}<small>Dp</small></strong><div className="mbti-result">ドパガキMBTI <b>{displayMbti}</b></div><p>あなたの回答から導いた、4つの軸のドパガキタイプです。</p></div>
-      <div className="axis-breakdown"><div className="axis-header"><p className="kicker">AXIS BALANCE</p><h3>四つの軸の傾向</h3></div>{axisSummary.map((axis) => <div className="axis-item" key={axis.label}><div className="axis-meta"><span>{axis.label}</span><strong>{axis.leftPercent}% {axis.leftLabel}</strong></div><div className="axis-rail" aria-label={`${axis.label}: ${axis.leftLabel} ${axis.leftPercent}%, ${axis.rightLabel} ${axis.rightPercent}%`}><div className="axis-segment axis-left" style={{ width: `${axis.leftPercent}%` }} /><div className="axis-segment axis-right" style={{ width: `${axis.rightPercent}%` }} /></div><div className="axis-legend"><span>{axis.leftLabel}</span><span>{axis.rightLabel}</span></div></div>)}</div>
+    {screen === 'result' && insight && <section className="result"><p className="kicker">YOUR RESULT</p><h2>診断結果</h2><div className={`score-card result-score result-intensity-${resultIntensity(displayTotal)}`}><span>1日あたりのドパガキポイント</span><strong>{displayTotal.toFixed(1)}<small>Dp</small></strong><div className="mbti-result">ドパガキMBTI <b>{displayMbti}</b></div><div className="type-inline"><span>{typeProfile.code}</span><strong>{typeProfile.name}</strong><small>{typeProfile.trait}</small></div><p>あなたの回答から導いた、4つの軸のドパガキタイプです。</p></div>
+      <div className="axis-breakdown"><div className="axis-header"><p className="kicker">AXIS BALANCE</p><h3>四つの軸の傾向</h3></div>{axisSummary.map((axis) => <div className="axis-item" key={axis.label}><div className="axis-meta"><span>{axis.label} ({axis.leftCode}/{axis.rightCode})</span><strong>{axis.leftPercent}% {axis.leftLabel}</strong></div><div className="axis-rail" aria-label={`${axis.label}: ${axis.leftLabel} ${axis.leftPercent}%, ${axis.rightLabel} ${axis.rightPercent}%`}><div className="axis-segment axis-left" style={{ width: `${axis.leftPercent}%` }} /><div className="axis-segment axis-right" style={{ width: `${axis.rightPercent}%` }} /></div><div className="axis-legend"><span>{axis.leftLabel} ({axis.leftCode})</span><span>{axis.rightLabel} ({axis.rightCode})</span></div></div>)}</div>
       <div className="result-block"><h3>計算の内訳</h3>{rows.map((row) => <div className="breakdown" key={row.id}><div><strong>{row.appName}</strong><span>{row.hours.toFixed(2)}時間 × {row.rate} Dp</span></div><b className={row.points < 0 ? 'negative' : ''}>{row.points >= 0 ? '+' : ''}{row.points.toFixed(1)}</b></div>)}</div>
       <div className="result-block impact-block"><h3>影響が大きいアプリ</h3><div className="impact-chart-wrap"><div className="impact-donut" style={{ background: impactChart }}><div className="impact-donut-center"><strong>{impactRows[0]?.appName || 'アプリなし'}</strong><span>{impactRows[0]?.points.toFixed(1) ?? '0.0'} Dp</span></div></div><div className="impact-legend">{impactRows.map((row, index) => <div className="impact-legend-item" key={row.id}><span className="impact-swatch" style={{ background: ['#20b870', '#53d49a', '#cfe7d9'][index % 3] }} /> <div><strong>{row.appName}</strong><small>{row.points.toFixed(1)} Dp</small></div></div>)}</div></div></div>
       <div className="insight-block"><p className="kicker">PERSONAL INSIGHT</p><h3>AI分析</h3><p>{insight.analysis}</p><div className="first-step"><strong>改善の第一歩</strong><span>{insight.firstStep}</span></div><small>入力したDpとアンケート回答をもとにした、娯楽目的の提案です。</small></div>
@@ -139,10 +141,10 @@ function buildAxisSummary(answers: Record<number, MbtiAnswer>) {
   });
 
   const groups = [
-    { label: '没入度', leftKey: 'F', rightKey: 'D', leftLabel: '没入型', rightLabel: '切替型' },
-    { label: '自己管理', leftKey: 'S', rightKey: 'P', leftLabel: '衝動型', rightLabel: '計画型' },
-    { label: '刺激反応', leftKey: 'R', rightKey: 'A', leftLabel: '反応型', rightLabel: '目的型' },
-    { label: '生活リズム', leftKey: 'N', rightKey: 'M', leftLabel: '夜型', rightLabel: '朝型' },
+    { label: '没入度', leftKey: 'F', rightKey: 'D', leftLabel: '没入型', rightLabel: '切替型', leftCode: 'F', rightCode: 'D' },
+    { label: '自己管理', leftKey: 'S', rightKey: 'P', leftLabel: '衝動型', rightLabel: '計画型', leftCode: 'S', rightCode: 'P' },
+    { label: '刺激反応', leftKey: 'R', rightKey: 'A', leftLabel: '反応型', rightLabel: '目的型', leftCode: 'R', rightCode: 'A' },
+    { label: '生活リズム', leftKey: 'N', rightKey: 'M', leftLabel: '夜型', rightLabel: '朝型', leftCode: 'N', rightCode: 'M' },
   ] as const;
 
   return groups.map((group) => {
@@ -156,6 +158,8 @@ function buildAxisSummary(answers: Record<number, MbtiAnswer>) {
       label: group.label,
       leftLabel: group.leftLabel,
       rightLabel: group.rightLabel,
+      leftCode: group.leftCode,
+      rightCode: group.rightCode,
       leftPercent,
       rightPercent,
     };

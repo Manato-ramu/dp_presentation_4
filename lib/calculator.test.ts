@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyze } from './analysis';
-import { dailyHours, makeRow, mbtiFor, parseDuration, totalPoints } from './calculator';
+import { dailyHours, makeRow, mbtiFor, parseDuration, personalityTypeOf, totalPoints } from './calculator';
 
 describe('ドパガキ計算', () => {
   it('分と時間を時間へ変換する', () => {
@@ -34,4 +34,9 @@ describe('ドパガキ計算', () => {
   it('反対側の回答も正しく判定する', () => expect(mbtiFor([
     { axis: 'D', points: 2 }, { axis: 'P', points: 2 }, { axis: 'A', points: 2 }, { axis: 'M', points: 2 },
   ])).toBe('DPAM'));
+  it('16タイプの定義一覧を参照できる', () => {
+    const type = personalityTypeOf('FSRN');
+    expect(type.name).toBe('沼る不健康');
+    expect(type.trait).toContain('深夜');
+  });
 });
