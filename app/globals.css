@@ -568,32 +568,18 @@ td.negative,
 }
 
 .mbti-label {
-  display: flex;
-  flex-direction: column;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  white-space: nowrap;
   line-height: 1;
   text-align: center;
   min-height: 100%;
   padding: 2px 0;
-  transform: translateY(-1px);
-}
-
-.mbti-label span {
-  display: block;
-}
-
-.mbti-label span:first-child {
   font-size: 9px;
-  line-height: 1.1;
   font-weight: 700;
-}
-
-.mbti-label span:last-child {
-  font-size: 5px;
-  line-height: 1.1;
-  opacity: 0.9;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
+  transform: translateY(-1px);
 }
 
 .mbti-result b {
@@ -601,6 +587,7 @@ td.negative,
   font: 700 16px 'DM Sans';
   letter-spacing: 1px;
   line-height: 1.2;
+  white-space: nowrap;
 }
 
 .type-inline {

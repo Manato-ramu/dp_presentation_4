@@ -6,6 +6,7 @@ import { dailyHours, makeRow, mbtiFor, parseDuration, personalityTypeOf, totalPo
 vi.mock('../lib/supabase', () => ({
   isDatabaseConfigured: () => true,
   saveRankingEntry: vi.fn().mockRejectedValue(new Error('DB failed')),
+  saveTeamRankingEntry: vi.fn().mockResolvedValue(true),
 }));
 
 describe('ドパガキ計算', () => {
@@ -52,6 +53,7 @@ describe('ドパガキ計算', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         nickname: 'テストユーザー',
+        teamName: 'チームA',
         period: 'daily',
         rows: [{ id: '1', appName: 'TikTok', durationText: '30分', hours: 0.5, genre: 'TikTok' }],
         answers: [{ axis: 'F', points: 2 }, { axis: 'S', points: 2 }, { axis: 'R', points: 2 }, { axis: 'N', points: 2 }],
@@ -59,9 +61,28 @@ describe('ドパガキ計算', () => {
     }));
 
     expect(response.status).toBe(200);
-    const json = await response.json() as { total: number; mbti: string; rankingSaved?: boolean };
+    const json = await response.json() as { total: number; mbti: string; rankingSaved?: boolean; teamRankingSaved?: boolean };
     expect(json.total).toBe(5);
     expect(json.mbti).toBe('FSRN');
     expect(json.rankingSaved).toBe(false);
+    expect(json.teamRankingSaved).toBe(true);
+  });
+
+  it('低いDpは褒め、高いDpは厳しく警告する', () => {
+    const low = analyze({
+      rows: [{ id: '1', appName: 'TikTok', durationText: '30分', hours: 0.5, genre: 'TikTok' }],
+      period: 'daily',
+      answers: [{ axis: 'F', points: 2 }, { axis: 'S', points: 2 }, { axis: 'R', points: 2 }, { axis: 'N', points: 2 }],
+    });
+    expect(low.insight.analysis).toMatch(/良い|整って|上手/);
+    expect(low.insight.firstStep).toMatch(/続け|習慣|維持/);
+
+    const high = analyze({
+      rows: [{ id: '1', appName: 'YouTube', durationText: '10時間', hours: 10, genre: 'YouTube' }],
+      period: 'daily',
+      answers: [{ axis: 'D', points: 2 }, { axis: 'P', points: 2 }, { axis: 'A', points: 2 }, { axis: 'M', points: 2 }],
+    });
+    expect(high.insight.analysis).toMatch(/危険|注意|強い/);
+    expect(high.insight.firstStep).toMatch(/今すぐ|やめる|休む|制限/);
   });
 });

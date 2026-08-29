@@ -1,0 +1,21 @@
+export type LeaderboardEntry = {
+  id: string;
+  name: string;
+  points: number;
+  mbti: string;
+  createdAt: string;
+};
+
+export function dedupeLeaderboardEntries(entries: LeaderboardEntry[]): LeaderboardEntry[] {
+  const bestByName = new Map<string, LeaderboardEntry>();
+
+  for (const entry of entries) {
+    const key = entry.name.trim().toLowerCase();
+    const current = bestByName.get(key);
+    if (!current || entry.points > current.points || (entry.points === current.points && new Date(entry.createdAt).getTime() > new Date(current.createdAt).getTime())) {
+      bestByName.set(key, entry);
+    }
+  }
+
+  return Array.from(bestByName.values()).sort((a, b) => b.points - a.points || new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+}
