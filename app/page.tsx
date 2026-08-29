@@ -2,6 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { GENRES, MBTI_QUESTIONS, makeRow, mbtiFor, totalPoints, type Genre, type MbtiAnswer, type Period, type ScreenTimeRow } from '../lib/calculator';
+import { extractDurationTexts, parseScreenTimeText } from '../lib/screenTimeOcr';
+
+declare global {
+  interface Window { Tesseract?: { createWorker: (language: string) => Promise<{ setParameters: (parameters: Record<string, string>) => Promise<void>; recognize: (image: File | HTMLCanvasElement) => Promise<{ data: { text: string } }>; terminate: () => Promise<void> }> } }
+}
 
 const periodLabels: Record<Period, string> = { daily: '1日', average: '日平均', weekly: '1週間' };
 const APP_GENRES: Record<string, Genre> = { TikTok: 'TikTok', YouTube: 'YouTube', ゲーム: 'ゲーム', 'Twitter（現X）': 'Twitter（現X）', ニコニコ動画: 'ニコニコ動画', Instagram: 'Instagram', BeReal: 'BeReal', Setlog: 'Setlog', 音楽系: '音楽系', 漫画系: '漫画系', ストリーミング配信系: 'ストリーミング配信系', '本・読書系': '本・読書系', '新聞・ニュース系': '新聞・ニュース系', '運動・フィットネス系': '運動・フィットネス系', '勉強・学習系': '勉強・学習系' };
@@ -20,6 +25,9 @@ export default function Home() {
   const [period, setPeriod] = useState<Period>('daily');
   const [answers, setAnswers] = useState<Record<number, MbtiAnswer>>({});
   const [error, setError] = useState('');
+  const [ocrStatus, setOcrStatus] = useState('');
+  const [ocrText, setOcrText] = useState('');
+  const [imagePreview, setImagePreview] = useState('');
   const savedResult = useRef(false);
   const total = useMemo(() => totalPoints(rows, period), [rows, period]);
   const mbti = mbtiFor(Object.values(answers));
@@ -49,8 +57,70 @@ export default function Home() {
     }));
   }
   function addRow() { setRows((current) => [...current, makeRow({ id: crypto.randomUUID(), appName: '新しいアプリ', durationText: '0分', hours: 0, genre: '未分類' })]); }
-  function reset() { setRows([makeRow({ id: crypto.randomUUID(), appName: '', durationText: '0分', hours: 0, genre: '未分類' })]); setAnswers({}); setName(''); savedResult.current = false; setScreen('upload'); setError(''); }
+  function reset() { setRows([makeRow({ id: crypto.randomUUID(), appName: '', durationText: '0分', hours: 0, genre: '未分類' })]); setAnswers({}); setName(''); savedResult.current = false; setScreen('upload'); setError(''); setOcrStatus(''); setOcrText(''); setImagePreview(''); }
   function updateAppName(id: string, appName: string) { updateRow(id, { appName, genre: APP_GENRES[appName] || '未分類' }); }
+  async function preprocessImage(file: File, timeOnly = false) {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const element = new Image(); element.onload = () => resolve(element); element.onerror = () => reject(new Error('画像を読み込めませんでした。')); element.src = URL.createObjectURL(file);
+    });
+    const scale = 2;
+    const canvas = document.createElement('canvas');
+    const sourceX = timeOnly ? Math.floor(image.naturalWidth * 0.35) : 0;
+    const sourceWidth = timeOnly ? image.naturalWidth - sourceX : image.naturalWidth;
+    canvas.width = sourceWidth * scale; canvas.height = image.naturalHeight * scale;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('画像の前処理に失敗しました。');
+    context.imageSmoothingEnabled = false; context.drawImage(image, sourceX, 0, sourceWidth, image.naturalHeight, 0, 0, canvas.width, canvas.height);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+    for (let index = 0; index < pixels.data.length; index += 4) {
+      const brightness = pixels.data[index] * 0.299 + pixels.data[index + 1] * 0.587 + pixels.data[index + 2] * 0.114;
+      const contrasted = Math.max(0, Math.min(255, (brightness - 128) * 1.8 + 128));
+      const binary = contrasted > 172 ? 255 : 0;
+      pixels.data[index] = binary; pixels.data[index + 1] = binary; pixels.data[index + 2] = binary;
+    }
+    context.putImageData(pixels, 0, 0);
+    URL.revokeObjectURL(image.src);
+    return canvas;
+  }
+  async function analyzeImage(file: File) {
+    setError(''); setOcrStatus('画像を読み込んでいます…'); setImagePreview(URL.createObjectURL(file));
+    try {
+      if (!window.Tesseract) {
+        await new Promise<void>((resolve, reject) => {
+          const script = document.createElement('script'); script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'; script.onload = () => resolve(); script.onerror = () => reject(new Error('OCRエンジンを読み込めませんでした')); document.body.appendChild(script);
+        });
+      }
+      if (!window.Tesseract) throw new Error('OCRエンジンを利用できません');
+      setOcrStatus('画像を拡大して二値化しています…');
+      const processedImage = await preprocessImage(file);
+      setOcrStatus('前処理した画像を解析しています…');
+      const worker = await window.Tesseract.createWorker('jpn');
+      const processedResult = await worker.recognize(processedImage);
+      let recognizedText = processedResult.data.text;
+      let extracted = parseScreenTimeText(recognizedText);
+      setOcrStatus('右側の時間欄を切り出して再解析しています…');
+      const timeRegion = await preprocessImage(file, true);
+      await worker.setParameters({
+        tessedit_pageseg_mode: '6',
+        tessedit_char_whitelist: '0123456789時間分hHmMiInN.:',
+        preserve_interword_spaces: '1',
+      });
+      const timeResult = await worker.recognize(timeRegion);
+      const durations = extractDurationTexts(timeResult.data.text);
+      extracted = parseScreenTimeText(recognizedText, durations);
+      if (!extracted.length) {
+        setOcrStatus('通常の画像でも再解析しています…');
+        const originalResult = await worker.recognize(file);
+        recognizedText = originalResult.data.text;
+        extracted = parseScreenTimeText(recognizedText);
+      }
+      await worker.terminate();
+      setOcrText(recognizedText);
+      if (!extracted.length) throw new Error('アプリ名と使用時間を読み取れませんでした。画像を確認するか、手入力してください。');
+      setRows(extracted.map((row) => makeRow({ id: crypto.randomUUID(), appName: row.appName, durationText: row.durationText, hours: row.hours, genre: APP_GENRES[row.appName] || '未分類' })));
+      setOcrStatus(`${extracted.length}件を読み取りました。内容を確認・修正してください。`);
+    } catch (caught) { setOcrStatus(''); setError(caught instanceof Error ? caught.message : '画像解析に失敗しました。'); }
+  }
 
   return <main className="shell">
     <header className="topbar"><div className="brand-mark">DP</div><div><p className="eyebrow">SCREEN TIME CHECK</p><h1>ドパガキチェッカー</h1></div><span className="version">v1.0</span></header>
@@ -63,7 +133,12 @@ export default function Home() {
     </section>}
 
     {screen === 'review' && <section className="review"><div className="section-heading"><div><p className="kicker">STEP 2 / 入力</p><h2>使用時間を入力して、<br />Dpを確認しよう。</h2></div><span className="step-dot">02</span></div>
-      <div className="notice">アプリ名と使用時間を入力してください。候補にあるアプリはジャンルが自動で選択されます。</div>
+      <div className="notice">スクリーンタイムのスクショを解析できます。読み取り後の内容は必ず確認してください。</div>
+      <label className="upload-zone">{imagePreview ? <img className="image-preview" src={imagePreview} alt="選択したスクリーンタイムのスクリーンショット" /> : <><span className="upload-icon">↥</span><strong>スクショを選択</strong><span>iPhone / Androidの画像に対応</span></>}<input className="file-input" type="file" accept="image/*" onChange={(event) => { const file = event.target.files?.[0]; if (file) void analyzeImage(file); }} /></label>
+      {ocrStatus && <p className="analysis-status status-local"><b>画像解析</b><span>{ocrStatus}</span></p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="manual-start" onClick={() => { setOcrStatus(''); setError(''); }}><span className="manual-icon">⌨</span><strong>手入力で続ける</strong><span>スクショがない場合はこちら</span></button>
+      {ocrText && <details className="raw-output"><summary>読み取った文字を確認</summary><pre>{ocrText}</pre></details>}
       <label className="period-control">対象期間<select value={period} onChange={(event) => setPeriod(event.target.value as Period)}>{Object.entries(periodLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       {period === 'weekly' && <p className="conversion">週合計から1日平均へ換算しました</p>}
       <div className="table-wrap"><table><thead><tr><th>アプリ</th><th>使用時間</th><th>ジャンル</th><th>Dp</th><th /></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><input list="app-names" aria-label="アプリ名" placeholder="アプリ名を入力" value={row.appName} onChange={(event) => updateAppName(row.id, event.target.value)} /></td><td><input aria-label="使用時間" value={row.durationText} onChange={(event) => { const value = event.target.value; updateRow(row.id, { durationText: value, hours: parseDurationForInput(value) }); }} /><small>{row.hours.toFixed(2)} h</small></td><td><select aria-label="ジャンル" value={row.genre} onChange={(event) => updateRow(row.id, { genre: event.target.value as ScreenTimeRow['genre'] })}>{GENRES.map((genre) => <option key={genre}>{genre}</option>)}</select></td><td className={row.points < 0 ? 'negative' : ''}>{row.points.toFixed(1)}</td><td><button className="icon-button" aria-label="削除" onClick={() => setRows(rows.filter((item) => item.id !== row.id))}>×</button></td></tr>)}</tbody></table></div><datalist id="app-names">{APP_NAMES.map((name) => <option key={name} value={name} />)}</datalist>
