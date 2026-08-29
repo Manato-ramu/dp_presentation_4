@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import type { AnalyzeResult } from '../lib/analysis';
 import { GENRES, MBTI_QUESTIONS, PERSONALITY_TYPE_ROWS, makeRow, mbtiFor, personalityTypeOf, totalPoints, type Genre, type MbtiAnswer, type Period, type ScreenTimeRow } from '../lib/calculator';
+import { dedupeLeaderboardEntries } from '../lib/ranking';
 
 const periodLabels: Record<Period, string> = { daily: '1日', average: '日平均', weekly: '1週間' };
 const APP_GENRES: Record<string, Genre> = { TikTok: 'TikTok', YouTube: 'YouTube', ゲーム: 'ゲーム', 'Twitter（現X）': 'Twitter（現X）', Spotify: '音楽系', 'Apple Music': '音楽系', ニコニコ動画: 'ニコニコ動画', Instagram: 'Instagram', BeReal: 'BeReal', Setlog: 'Setlog', 音楽系: '音楽系', 漫画系: '漫画系', ストリーミング配信系: 'ストリーミング配信系', '本・読書系': '本・読書系', '新聞・ニュース系': '新聞・ニュース系', '運動・フィットネス系': '運動・フィットネス系', '勉強・学習系': '勉強・学習系' };
@@ -27,14 +28,17 @@ function createInitialRows(): ScreenTimeRow[] {
 }
 
 type LeaderboardEntry = { id: string; name: string; points: number; mbti: string; createdAt: string };
-type RankingResponse = { entries: LeaderboardEntry[]; average: number | null };
+type TeamRankingEntry = { teamName: string; averagePoints: number; memberCount: number; lastUpdated: string };
+type RankingResponse = { entries: LeaderboardEntry[]; average: number | null; teamEntries?: TeamRankingEntry[]; teamAverage?: number | null };
 
 type Screen = 'upload' | 'review' | 'quiz' | 'result';
 
 export default function Home() {
   const [screen, setScreen] = useState<Screen>('upload');
   const [name, setName] = useState('');
+  const [teamName, setTeamName] = useState('');
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [teamLeaderboard, setTeamLeaderboard] = useState<TeamRankingEntry[]>([]);
   const [rows, setRows] = useState<ScreenTimeRow[]>(createInitialRows());
   const [period, setPeriod] = useState<Period>('daily');
   const [answers, setAnswers] = useState<Record<number, MbtiAnswer>>({});
@@ -76,12 +80,14 @@ export default function Home() {
     void fetch('/api/ranking').then(async (response) => {
       if (!response.ok) throw new Error('ranking unavailable');
       const data = await response.json() as RankingResponse;
-      setLeaderboard(data.entries);
+      setLeaderboard(dedupeLeaderboardEntries(data.entries ?? []));
+      setTeamLeaderboard(data.teamEntries ?? []);
     }).catch(() => {
       try {
         const stored = window.localStorage.getItem(LEADERBOARD_KEY);
-        if (stored) setLeaderboard(JSON.parse(stored) as LeaderboardEntry[]);
+        if (stored) setLeaderboard(dedupeLeaderboardEntries(JSON.parse(stored) as LeaderboardEntry[]));
       } catch { setLeaderboard([]); }
+      setTeamLeaderboard([]);
     });
   }, []);
 
@@ -93,7 +99,7 @@ export default function Home() {
     if (screen !== 'result' || savedResult.current || !name.trim()) return;
     if (!analysisResult) return;
     const entry: LeaderboardEntry = { id: crypto.randomUUID(), name: name.trim().slice(0, 30), points: analysisResult.total, mbti: analysisResult.mbti, createdAt: new Date().toISOString() };
-    const next = [...leaderboard, entry].sort((a, b) => b.points - a.points).slice(0, 50);
+    const next = dedupeLeaderboardEntries([...leaderboard, entry]).sort((a, b) => b.points - a.points).slice(0, 50);
     savedResult.current = true;
     setLeaderboard(next);
     window.localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(next));
@@ -112,13 +118,17 @@ export default function Home() {
   async function showResult() {
     setError('');
     try {
-      const response = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nickname: name.trim(), rows, period, answers: Object.values(answers) }) });
+      const response = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nickname: name.trim(), teamName: teamName.trim(), rows, period, answers: Object.values(answers) }) });
       if (!response.ok) throw new Error('分析に失敗しました');
-      const result = await response.json() as AnalyzeResult & { rankingSaved?: boolean };
+      const result = await response.json() as AnalyzeResult & { rankingSaved?: boolean; teamRankingSaved?: boolean };
       setAnalysisResult(result);
       if (result.rankingSaved) {
         const rankingResponse = await fetch('/api/ranking');
-        if (rankingResponse.ok) setLeaderboard((await rankingResponse.json() as RankingResponse).entries);
+        if (rankingResponse.ok) {
+          const data = await rankingResponse.json() as RankingResponse;
+          setLeaderboard(dedupeLeaderboardEntries(data.entries ?? []));
+          setTeamLeaderboard(data.teamEntries ?? []);
+        }
       }
       setScreen('result');
     } catch { setError('分析に失敗しました。もう一度お試しください。'); }
@@ -126,12 +136,14 @@ export default function Home() {
 
   return <main className="shell">
     <header className="topbar"><div className="brand-mark"><Image src="/logo.png" alt="ドパガキチェッカー" width={180} height={100} priority /></div><div><p className="eyebrow">SCREEN TIME CHECK</p><h1>ドパガキチェッカー</h1></div><span className="version">v1.0</span></header>
-    {screen === 'upload' && <section className="intro"><p className="kicker">そこのドパガキ、止まりなさい！</p><h2>君のドパり具合、<br /><em>知りたくないか？</em></h2><p className="lead">アプリ名と使用時間を入力し、あなたのドパガキMBTIを見つけましょう。</p>
+    {screen === 'upload' && <section className="intro"><p className="kicker">そこのドパガキ、止まりなさい！</p><h2>君のドパり具合、<br /><em>知りたくないか？</em></h2><p className="lead">アプリ名と使用時間を入力し、あなたのドパリ具合を可視化しましょう。</p>
       <label className="name-field">あなたの名前<input aria-label="名前" value={name} maxLength={30} placeholder="ニックネーム" onChange={(event) => setName(event.target.value)} /></label>
+      <label className="name-field">チーム名<input aria-label="チーム名" value={teamName} maxLength={30} placeholder="チーム名" onChange={(event) => setTeamName(event.target.value)} /></label>
       {error && <p className="error" role="alert">{error}</p>}
       <button className="button button-primary full" disabled={!name.trim()} onClick={() => setScreen('review')}>入力をはじめる　→</button>
       <p className="privacy">名前と診断結果は、この端末のランキング表示にのみ保存されます。</p>
-      <div className="leaderboard"><div className="leaderboard-heading"><div><p className="kicker">LOCAL RANKING</p><h3>Dp値ランキング</h3></div><span>BEST 50</span></div>{leaderboard.length === 0 ? <p className="empty-ranking">まだランキングがありません。最初の診断者になろう。</p> : <><ol>{leaderboard.map((entry, index) => <li key={entry.id}><b>{index + 1}</b><span>{entry.name}</span><strong>{entry.points.toFixed(1)} Dp</strong><code>{entry.mbti}</code></li>)}</ol><p className="average-points">参加者の平均：<strong>{averagePoints?.toFixed(1)} Dp</strong></p></>}<small>この端末に保存されたランキングです。</small></div>
+      <div className="leaderboard"><div className="leaderboard-heading"><div><p className="kicker">LOCAL RANKING</p><h3>個人ランキング</h3></div><span>BEST 50</span></div>{leaderboard.length === 0 ? <p className="empty-ranking">まだランキングがありません。最初の診断者になろう。</p> : <><ol>{leaderboard.map((entry, index) => <li key={entry.id}><b>{index + 1}</b><span>{entry.name}</span><strong>{entry.points.toFixed(1)} Dp</strong><code>{entry.mbti}</code></li>)}</ol><p className="average-points">参加者の平均：<strong>{averagePoints?.toFixed(1)} Dp</strong></p></>}<small>この端末に保存されたランキングです。</small></div>
+      <div className="leaderboard"><div className="leaderboard-heading"><div><p className="kicker">TEAM RANKING</p><h3>チーム平均ランキング</h3></div><span>BEST 10</span></div>{teamLeaderboard.length === 0 ? <p className="empty-ranking">まだチームランキングがありません。</p> : <><ol>{teamLeaderboard.map((entry, index) => <li key={`${entry.teamName}-${index}`}><b>{index + 1}</b><span>{entry.teamName}</span><strong>{entry.averagePoints.toFixed(1)} Dp</strong><code>{entry.memberCount}人</code></li>)}</ol></>}<small>チームごとの平均 Dp で並びます。</small></div>
     </section>}
 
     {screen === 'review' && <section className="review"><div className="section-heading"><div><p className="kicker">STEP 2 / 入力</p><h2>使用時間を入力して、<br />Dpを確認しよう。</h2></div><span className="step-dot">02</span></div>
@@ -145,7 +157,7 @@ export default function Home() {
 
     {screen === 'quiz' && <section className="quiz"><div className="section-heading"><div><p className="kicker">STEP 3 / MBTI</p><h2>あなたのタイプを<br />見つけよう。</h2></div><span className="step-dot">03</span></div><div className="notice">{MBTI_QUESTIONS.length}問に答えると、4つの軸からドパガキMBTIを判定します。</div>{error && <p className="error" role="alert">{error}</p>}{MBTI_QUESTIONS.map((item, index) => <fieldset className="question" key={item.question}><legend>Q{index + 1}. {item.question}</legend><div className="answer-grid">{item.options.map((option) => <label className={`answer-option ${answers[index]?.axis === option.axis && answers[index]?.points === option.points ? 'selected' : ''}`} key={option.label}><input type="radio" name={`q-${index}`} checked={answers[index]?.axis === option.axis && answers[index]?.points === option.points} onChange={() => setAnswers((current) => ({ ...current, [index]: { axis: option.axis, points: option.points } }))} />{option.label}</label>)}</div></fieldset>)}<button className="button button-primary full" disabled={Object.keys(answers).length < MBTI_QUESTIONS.length} onClick={() => void showResult()}>結果を見る　→</button><button className="text-button" onClick={() => setScreen('review')}>← Dp入力に戻る</button></section>}
 
-    {screen === 'result' && insight && <section className={`result ${resultRankClass}`}><p className="kicker">YOUR RESULT</p><h2>診断結果</h2><div className={`score-card result-score result-intensity-${resultIntensity(displayTotal)} ${resultRankClass}`}><span>1日あたりのドパガキポイント</span><strong>{displayTotal.toFixed(1)}<small>Dp</small></strong><div className="dp-rank">{dpRank}</div><div className="mbti-result"><span className="mbti-label"><span>ドパガキ</span><span>MBTI</span></span><b>{displayMbti}</b></div><div className="type-inline"><span>{typeProfile.code}</span><strong>{typeProfile.name}</strong><small>{typeProfile.trait}</small></div><p>あなたの回答から導いた、4つの軸のドパガキタイプです。</p></div>
+    {screen === 'result' && insight && <section className={`result ${resultRankClass}`}><p className="kicker">YOUR RESULT</p><h2>診断結果</h2><div className={`score-card result-score result-intensity-${resultIntensity(displayTotal)} ${resultRankClass}`}><span>1日あたりのドパガキポイント</span><strong>{displayTotal.toFixed(1)}<small>Dp</small></strong><div className="dp-rank">{dpRank}</div><div className="mbti-result"><span className="mbti-label">ドパガキMBTI</span><b>{displayMbti}</b></div><div className="type-inline"><span>{typeProfile.code}</span><strong>{typeProfile.name}</strong><small>{typeProfile.trait}</small></div><p>あなたの回答から導いた、4つの軸のドパガキタイプです。</p></div>
       <div className="axis-breakdown"><div className="axis-header"><p className="kicker">AXIS BALANCE</p><h3>四つの軸の傾向</h3></div>{axisSummary.map((axis) => <div className="axis-item" key={axis.label}><div className="axis-meta"><span>{axis.label} ({axis.leftCode}/{axis.rightCode})</span><strong>{axis.leftPercent}% {axis.leftLabel}</strong></div><div className="axis-rail" aria-label={`${axis.label}: ${axis.leftLabel} ${axis.leftPercent}%, ${axis.rightLabel} ${axis.rightPercent}%`}><div className="axis-segment axis-left" style={{ width: `${axis.leftPercent}%` }} /><div className="axis-segment axis-right" style={{ width: `${axis.rightPercent}%` }} /></div><div className="axis-legend"><span>{axis.leftLabel} ({axis.leftCode})</span><span>{axis.rightLabel} ({axis.rightCode})</span></div></div>)}</div>
       <div className="result-block"><h3>計算の内訳</h3>{rows.map((row) => <div className="breakdown" key={row.id}><div><strong>{row.appName}</strong><span>{row.hours.toFixed(2)}時間 × {row.rate} Dp</span></div><b className={row.points < 0 ? 'negative' : ''}>{row.points >= 0 ? '+' : ''}{row.points.toFixed(1)}</b></div>)}</div>
       <div className="result-block impact-block"><h3>影響が大きいアプリ</h3><div className="impact-chart-wrap"><div className="impact-donut" style={{ background: impactChart }}><div className="impact-donut-center"><strong>{impactRows[0]?.appName || 'アプリなし'}</strong><span>{impactRows[0]?.points.toFixed(1) ?? '0.0'} Dp</span></div></div><div className="impact-legend">{impactRows.map((row, index) => <div className="impact-legend-item" key={row.id}><span className="impact-swatch" style={{ background: ['#20b870', '#53d49a', '#cfe7d9'][index % 3] }} /> <div><strong>{row.appName}</strong><small>{row.points.toFixed(1)} Dp</small></div></div>)}</div></div></div>
