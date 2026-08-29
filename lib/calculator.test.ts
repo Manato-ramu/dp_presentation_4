@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { dailyHours, makeRow, mbtiFor, parseDuration, totalPoints } from './calculator';
-import { extractDurationTexts, parseScreenTimeText } from './screenTimeOcr';
+import { analyze } from './analysis';
+import { dailyHours, makeRow, mbtiFor, parseDuration, personalityTypeOf, totalPoints } from './calculator';
 
 describe('ドパガキ計算', () => {
   it('分と時間を時間へ変換する', () => {
@@ -23,22 +23,20 @@ describe('ドパガキ計算', () => {
     expect(totalPoints([after])).toBe(-5);
   });
   it('アプリ名の個別ルールをジャンルより優先する', () => expect(makeRow({ id: '1', appName: 'YouTube', durationText: '1時間', hours: 1, genre: '未分類' }).rate).toBe(7));
-  it('OCRの同一行・別行の時間表記をアプリごとに抽出する', () => expect(parseScreenTimeText('スクリーンタイム\nYouTube 1時間30分\nTikTok\n45分\n合計 2時間15分')).toEqual([
-    { appName: 'YouTube', durationText: '1時間30分', hours: 1.5 },
-    { appName: 'TikTok', durationText: '45分', hours: 0.75 },
-  ]));
-  it('右側の時間欄から抽出した時間でアプリ名を補完する', () => expect(parseScreenTimeText('スクリーンタイム\nYouTube\nTikTok', extractDurationTexts('1時間30分\n45分'))).toEqual([
-    { appName: 'YouTube', durationText: '1時間30分', hours: 1.5 },
-    { appName: 'TikTok', durationText: '45分', hours: 0.75 },
-  ]));
-  it('OCRの英字時間表記も解釈する', () => expect(parseScreenTimeText('YouTube 1h 30m\nTikTok 45m')).toEqual([
-    { appName: 'YouTube', durationText: '1時間30分', hours: 1.5 },
-    { appName: 'TikTok', durationText: '45分', hours: 0.75 },
-  ]));
+  it('分析時は表示値ではなく入力時間から再計算する', () => expect(analyze({
+    rows: [makeRow({ id: '1', appName: 'TikTok', durationText: '30分', hours: 99, genre: 'TikTok' })],
+    period: 'daily',
+    answers: [],
+  }).total).toBe(5));
   it('4軸の回答から16通りのMBTIコードを判定する', () => expect(mbtiFor([
     { axis: 'F', points: 2 }, { axis: 'S', points: 2 }, { axis: 'R', points: 2 }, { axis: 'N', points: 2 },
   ])).toBe('FSRN'));
   it('反対側の回答も正しく判定する', () => expect(mbtiFor([
     { axis: 'D', points: 2 }, { axis: 'P', points: 2 }, { axis: 'A', points: 2 }, { axis: 'M', points: 2 },
   ])).toBe('DPAM'));
+  it('16タイプの定義一覧を参照できる', () => {
+    const type = personalityTypeOf('FSRN');
+    expect(type.name).toBe('沼る不健康');
+    expect(type.trait).toContain('深夜');
+  });
 });

@@ -1,17 +1,30 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { GENRES, MBTI_QUESTIONS, makeRow, mbtiFor, totalPoints, type Genre, type MbtiAnswer, type Period, type ScreenTimeRow } from '../lib/calculator';
-import { extractDurationTexts, parseScreenTimeText } from '../lib/screenTimeOcr';
-
-declare global {
-  interface Window { Tesseract?: { createWorker: (language: string) => Promise<{ setParameters: (parameters: Record<string, string>) => Promise<void>; recognize: (image: File | HTMLCanvasElement) => Promise<{ data: { text: string } }>; terminate: () => Promise<void> }> } }
-}
+import Image from 'next/image';
+import type { AnalyzeResult } from '../lib/analysis';
+import { GENRES, MBTI_QUESTIONS, PERSONALITY_TYPE_ROWS, makeRow, mbtiFor, personalityTypeOf, totalPoints, type Genre, type MbtiAnswer, type Period, type ScreenTimeRow } from '../lib/calculator';
 
 const periodLabels: Record<Period, string> = { daily: '1日', average: '日平均', weekly: '1週間' };
 const APP_GENRES: Record<string, Genre> = { TikTok: 'TikTok', YouTube: 'YouTube', ゲーム: 'ゲーム', 'Twitter（現X）': 'Twitter（現X）', ニコニコ動画: 'ニコニコ動画', Instagram: 'Instagram', BeReal: 'BeReal', Setlog: 'Setlog', 音楽系: '音楽系', 漫画系: '漫画系', ストリーミング配信系: 'ストリーミング配信系', '本・読書系': '本・読書系', '新聞・ニュース系': '新聞・ニュース系', '運動・フィットネス系': '運動・フィットネス系', '勉強・学習系': '勉強・学習系' };
 const APP_NAMES = Object.keys(APP_GENRES);
+const DEFAULT_APP_CANDIDATES = ['TikTok', 'YouTube', 'ゲーム', 'Instagram', 'Twitter（現X）', 'ニコニコ動画'];
 const LEADERBOARD_KEY = 'dopagaki-checker-leaderboard';
+
+function createInitialRows(): ScreenTimeRow[] {
+  const presetRows = DEFAULT_APP_CANDIDATES.map((appName) => makeRow({
+    id: crypto.randomUUID(),
+    appName,
+    durationText: '0',
+    hours: 0,
+    genre: APP_GENRES[appName] || '未分類',
+  }));
+
+  return [
+    ...presetRows,
+    makeRow({ id: crypto.randomUUID(), appName: '', durationText: '0', hours: 0, genre: '未分類' }),
+  ];
+}
 
 type LeaderboardEntry = { id: string; name: string; points: number; mbti: string; createdAt: string };
 
@@ -21,17 +34,35 @@ export default function Home() {
   const [screen, setScreen] = useState<Screen>('upload');
   const [name, setName] = useState('');
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
-  const [rows, setRows] = useState<ScreenTimeRow[]>([makeRow({ id: crypto.randomUUID(), appName: '', durationText: '0分', hours: 0, genre: '未分類' })]);
+  const [rows, setRows] = useState<ScreenTimeRow[]>(createInitialRows());
   const [period, setPeriod] = useState<Period>('daily');
   const [answers, setAnswers] = useState<Record<number, MbtiAnswer>>({});
+  const [analysisResult, setAnalysisResult] = useState<AnalyzeResult | null>(null);
   const [error, setError] = useState('');
-  const [ocrStatus, setOcrStatus] = useState('');
-  const [ocrText, setOcrText] = useState('');
-  const [imagePreview, setImagePreview] = useState('');
   const savedResult = useRef(false);
   const total = useMemo(() => totalPoints(rows, period), [rows, period]);
   const mbti = mbtiFor(Object.values(answers));
-  const insight = useMemo(() => buildInsight(mbti, rows, total), [mbti, rows, total]);
+  const displayTotal = analysisResult?.total ?? total;
+  const displayMbti = analysisResult?.mbti ?? mbti;
+  const insight = analysisResult?.insight;
+  const axisSummary = useMemo(() => buildAxisSummary(answers), [answers]);
+  const typeProfile = personalityTypeOf(displayMbti);
+  const currentTypeCode = displayMbti.toUpperCase();
+  const impactRows = useMemo(() => [...rows].map((row) => ({ ...row, impact: Math.abs(row.points) })).sort((a, b) => b.impact - a.impact).slice(0, 3), [rows]);
+  const impactTotal = impactRows.reduce((sum, row) => sum + row.impact, 0) || 1;
+  const impactChart = useMemo(() => {
+    if (impactRows.length === 0) return 'conic-gradient(#dfeee5 0deg 360deg)';
+    let start = 0;
+    const palette = ['#20b870', '#53d49a', '#cfe7d9'];
+    const segments = impactRows.map((row, index) => {
+      const end = start + (row.impact / impactTotal) * 360;
+      const value = `${palette[index % palette.length]} ${start}deg ${end}deg`;
+      start = end;
+      return value;
+    });
+    return `conic-gradient(${segments.join(', ')})`;
+  }, [impactRows, impactTotal]);
+  const averagePoints = leaderboard.length === 0 ? null : leaderboard.reduce((sum, entry) => sum + entry.points, 0) / leaderboard.length;
 
   useEffect(() => {
     try {
@@ -42,12 +73,13 @@ export default function Home() {
 
   useEffect(() => {
     if (screen !== 'result' || savedResult.current || !name.trim()) return;
-    const entry: LeaderboardEntry = { id: crypto.randomUUID(), name: name.trim().slice(0, 30), points: total, mbti, createdAt: new Date().toISOString() };
+    if (!analysisResult) return;
+    const entry: LeaderboardEntry = { id: crypto.randomUUID(), name: name.trim().slice(0, 30), points: analysisResult.total, mbti: analysisResult.mbti, createdAt: new Date().toISOString() };
     const next = [...leaderboard, entry].sort((a, b) => b.points - a.points).slice(0, 50);
     savedResult.current = true;
     setLeaderboard(next);
     window.localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(next));
-  }, [screen, name, total, mbti, leaderboard]);
+  }, [screen, name, analysisResult, leaderboard]);
 
   function updateRow(id: string, patch: Partial<ScreenTimeRow>) {
     setRows((current) => current.map((row) => {
@@ -56,120 +88,86 @@ export default function Home() {
       return makeRow({ id: next.id, appName: next.appName, durationText: next.durationText, hours: next.hours, genre: next.genre });
     }));
   }
-  function addRow() { setRows((current) => [...current, makeRow({ id: crypto.randomUUID(), appName: '新しいアプリ', durationText: '0分', hours: 0, genre: '未分類' })]); }
-  function reset() { setRows([makeRow({ id: crypto.randomUUID(), appName: '', durationText: '0分', hours: 0, genre: '未分類' })]); setAnswers({}); setName(''); savedResult.current = false; setScreen('upload'); setError(''); setOcrStatus(''); setOcrText(''); setImagePreview(''); }
+  function addRow() { setRows((current) => [...current, makeRow({ id: crypto.randomUUID(), appName: '', durationText: '0', hours: 0, genre: '未分類' })]); }
+  function reset() { setRows(createInitialRows()); setAnswers({}); setAnalysisResult(null); setName(''); savedResult.current = false; setScreen('upload'); setError(''); }
   function updateAppName(id: string, appName: string) { updateRow(id, { appName, genre: APP_GENRES[appName] || '未分類' }); }
-  async function preprocessImage(file: File, timeOnly = false) {
-    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const element = new Image(); element.onload = () => resolve(element); element.onerror = () => reject(new Error('画像を読み込めませんでした。')); element.src = URL.createObjectURL(file);
-    });
-    const scale = 2;
-    const canvas = document.createElement('canvas');
-    const sourceX = timeOnly ? Math.floor(image.naturalWidth * 0.35) : 0;
-    const sourceWidth = timeOnly ? image.naturalWidth - sourceX : image.naturalWidth;
-    canvas.width = sourceWidth * scale; canvas.height = image.naturalHeight * scale;
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('画像の前処理に失敗しました。');
-    context.imageSmoothingEnabled = false; context.drawImage(image, sourceX, 0, sourceWidth, image.naturalHeight, 0, 0, canvas.width, canvas.height);
-    const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-    for (let index = 0; index < pixels.data.length; index += 4) {
-      const brightness = pixels.data[index] * 0.299 + pixels.data[index + 1] * 0.587 + pixels.data[index + 2] * 0.114;
-      const contrasted = Math.max(0, Math.min(255, (brightness - 128) * 1.8 + 128));
-      const binary = contrasted > 172 ? 255 : 0;
-      pixels.data[index] = binary; pixels.data[index + 1] = binary; pixels.data[index + 2] = binary;
-    }
-    context.putImageData(pixels, 0, 0);
-    URL.revokeObjectURL(image.src);
-    return canvas;
-  }
-  async function analyzeImage(file: File) {
-    setError(''); setOcrStatus('画像を読み込んでいます…'); setImagePreview(URL.createObjectURL(file));
+  async function showResult() {
+    setError('');
     try {
-      if (!window.Tesseract) {
-        await new Promise<void>((resolve, reject) => {
-          const script = document.createElement('script'); script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'; script.onload = () => resolve(); script.onerror = () => reject(new Error('OCRエンジンを読み込めませんでした')); document.body.appendChild(script);
-        });
-      }
-      if (!window.Tesseract) throw new Error('OCRエンジンを利用できません');
-      setOcrStatus('画像を拡大して二値化しています…');
-      const processedImage = await preprocessImage(file);
-      setOcrStatus('前処理した画像を解析しています…');
-      const worker = await window.Tesseract.createWorker('jpn');
-      const processedResult = await worker.recognize(processedImage);
-      let recognizedText = processedResult.data.text;
-      let extracted = parseScreenTimeText(recognizedText);
-      setOcrStatus('右側の時間欄を切り出して再解析しています…');
-      const timeRegion = await preprocessImage(file, true);
-      await worker.setParameters({
-        tessedit_pageseg_mode: '6',
-        tessedit_char_whitelist: '0123456789時間分hHmMiInN.:',
-        preserve_interword_spaces: '1',
-      });
-      const timeResult = await worker.recognize(timeRegion);
-      const durations = extractDurationTexts(timeResult.data.text);
-      extracted = parseScreenTimeText(recognizedText, durations);
-      if (!extracted.length) {
-        setOcrStatus('通常の画像でも再解析しています…');
-        const originalResult = await worker.recognize(file);
-        recognizedText = originalResult.data.text;
-        extracted = parseScreenTimeText(recognizedText);
-      }
-      await worker.terminate();
-      setOcrText(recognizedText);
-      if (!extracted.length) throw new Error('アプリ名と使用時間を読み取れませんでした。画像を確認するか、手入力してください。');
-      setRows(extracted.map((row) => makeRow({ id: crypto.randomUUID(), appName: row.appName, durationText: row.durationText, hours: row.hours, genre: APP_GENRES[row.appName] || '未分類' })));
-      setOcrStatus(`${extracted.length}件を読み取りました。内容を確認・修正してください。`);
-    } catch (caught) { setOcrStatus(''); setError(caught instanceof Error ? caught.message : '画像解析に失敗しました。'); }
+      const response = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows, period, answers: Object.values(answers) }) });
+      if (!response.ok) throw new Error('分析に失敗しました');
+      setAnalysisResult(await response.json() as AnalyzeResult);
+      setScreen('result');
+    } catch { setError('分析に失敗しました。もう一度お試しください。'); }
   }
 
   return <main className="shell">
-    <header className="topbar"><div className="brand-mark">DP</div><div><p className="eyebrow">SCREEN TIME CHECK</p><h1>ドパガキチェッカー</h1></div><span className="version">v1.0</span></header>
-    {screen === 'upload' && <section className="intro"><p className="kicker">あなたのスマホ時間を、楽しく見える化</p><h2>名前を入力して、<br /><em>Dp</em>でチェック。</h2><p className="lead">アプリ名と使用時間を入力し、あなたのドパガキMBTIを見つけましょう。</p>
+    <header className="topbar"><div className="brand-mark"><Image src="/logo.png" alt="ドパガキチェッカー" width={180} height={100} priority /></div><div><p className="eyebrow">SCREEN TIME CHECK</p><h1>ドパガキチェッカー</h1></div><span className="version">v1.0</span></header>
+    {screen === 'upload' && <section className="intro"><p className="kicker">そこのドパガキ、止まりなさい！</p><h2>君のドパり具合、<br /><em>知りたくないか？</em></h2><p className="lead">アプリ名と使用時間を入力し、あなたのドパガキMBTIを見つけましょう。</p>
       <label className="name-field">あなたの名前<input aria-label="名前" value={name} maxLength={30} placeholder="ニックネーム" onChange={(event) => setName(event.target.value)} /></label>
       {error && <p className="error" role="alert">{error}</p>}
       <button className="button button-primary full" disabled={!name.trim()} onClick={() => setScreen('review')}>入力をはじめる　→</button>
-      <p className="privacy">入力内容はこの画面の診断にのみ使用します。</p>
-      <div className="leaderboard"><div className="leaderboard-heading"><div><p className="kicker">LOCAL RANKING</p><h3>Dp値ランキング</h3></div><span>BEST 50</span></div>{leaderboard.length === 0 ? <p className="empty-ranking">まだランキングがありません。最初の診断者になろう。</p> : <ol>{leaderboard.map((entry, index) => <li key={entry.id}><b>{index + 1}</b><span>{entry.name}</span><strong>{entry.points.toFixed(1)} Dp</strong><code>{entry.mbti}</code></li>)}</ol>}<small>この端末に保存されたランキングです。</small></div>
+      <p className="privacy">名前と診断結果は、この端末のランキング表示にのみ保存されます。</p>
+      <div className="leaderboard"><div className="leaderboard-heading"><div><p className="kicker">LOCAL RANKING</p><h3>Dp値ランキング</h3></div><span>BEST 50</span></div>{leaderboard.length === 0 ? <p className="empty-ranking">まだランキングがありません。最初の診断者になろう。</p> : <><ol>{leaderboard.map((entry, index) => <li key={entry.id}><b>{index + 1}</b><span>{entry.name}</span><strong>{entry.points.toFixed(1)} Dp</strong><code>{entry.mbti}</code></li>)}</ol><p className="average-points">参加者の平均：<strong>{averagePoints?.toFixed(1)} Dp</strong></p></>}<small>この端末に保存されたランキングです。</small></div>
     </section>}
 
     {screen === 'review' && <section className="review"><div className="section-heading"><div><p className="kicker">STEP 2 / 入力</p><h2>使用時間を入力して、<br />Dpを確認しよう。</h2></div><span className="step-dot">02</span></div>
-      <div className="notice">スクリーンタイムのスクショを解析できます。読み取り後の内容は必ず確認してください。</div>
-      <label className="upload-zone">{imagePreview ? <img className="image-preview" src={imagePreview} alt="選択したスクリーンタイムのスクリーンショット" /> : <><span className="upload-icon">↥</span><strong>スクショを選択</strong><span>iPhone / Androidの画像に対応</span></>}<input className="file-input" type="file" accept="image/*" onChange={(event) => { const file = event.target.files?.[0]; if (file) void analyzeImage(file); }} /></label>
-      {ocrStatus && <p className="analysis-status status-local"><b>画像解析</b><span>{ocrStatus}</span></p>}
-      {error && <p className="error" role="alert">{error}</p>}
-      <button className="manual-start" onClick={() => { setOcrStatus(''); setError(''); }}><span className="manual-icon">⌨</span><strong>手入力で続ける</strong><span>スクショがない場合はこちら</span></button>
-      {ocrText && <details className="raw-output"><summary>読み取った文字を確認</summary><pre>{ocrText}</pre></details>}
+      <div className="notice">よく使うアプリはあらかじめ入っています。時間だけ入力して、必要なら追加でアプリを増やせます。</div>
       <label className="period-control">対象期間<select value={period} onChange={(event) => setPeriod(event.target.value as Period)}>{Object.entries(periodLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       {period === 'weekly' && <p className="conversion">週合計から1日平均へ換算しました</p>}
-      <div className="table-wrap"><table><thead><tr><th>アプリ</th><th>使用時間</th><th>ジャンル</th><th>Dp</th><th /></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><input list="app-names" aria-label="アプリ名" placeholder="アプリ名を入力" value={row.appName} onChange={(event) => updateAppName(row.id, event.target.value)} /></td><td><input aria-label="使用時間" value={row.durationText} onChange={(event) => { const value = event.target.value; updateRow(row.id, { durationText: value, hours: parseDurationForInput(value) }); }} /><small>{row.hours.toFixed(2)} h</small></td><td><select aria-label="ジャンル" value={row.genre} onChange={(event) => updateRow(row.id, { genre: event.target.value as ScreenTimeRow['genre'] })}>{GENRES.map((genre) => <option key={genre}>{genre}</option>)}</select></td><td className={row.points < 0 ? 'negative' : ''}>{row.points.toFixed(1)}</td><td><button className="icon-button" aria-label="削除" onClick={() => setRows(rows.filter((item) => item.id !== row.id))}>×</button></td></tr>)}</tbody></table></div><datalist id="app-names">{APP_NAMES.map((name) => <option key={name} value={name} />)}</datalist>
+      <div className="table-wrap"><table><thead><tr><th>アプリ</th><th>使用時間（分）</th><th>ジャンル</th><th>Dp</th><th /></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><input list="app-names" aria-label="アプリ名" placeholder="アプリ名を入力" value={row.appName} onChange={(event) => updateAppName(row.id, event.target.value)} /></td><td><input type="number" min="0" step="1" inputMode="numeric" aria-label="使用時間（分）" value={row.durationText} onChange={(event) => { const value = event.target.value; updateRow(row.id, { durationText: value, hours: value === '' ? 0 : Number(value) / 60 }); }} /><small>{row.hours.toFixed(2)} h</small></td><td><select aria-label="ジャンル" value={row.genre} onChange={(event) => updateRow(row.id, { genre: event.target.value as ScreenTimeRow['genre'] })}>{GENRES.map((genre) => <option key={genre}>{genre}</option>)}</select></td><td className={row.points < 0 ? 'negative' : ''}>{row.points.toFixed(1)}</td><td><button className="icon-button" aria-label="削除" onClick={() => setRows(rows.filter((item) => item.id !== row.id))}>×</button></td></tr>)}</tbody></table></div><datalist id="app-names">{APP_NAMES.map((name) => <option key={name} value={name} />)}</datalist>
       <button className="add-row" onClick={addRow}>＋ アプリを追加</button>
       <div className="sticky-total"><div><span>1日あたりの合計</span><strong>{total.toFixed(1)} <small>Dp</small></strong></div></div>
       <button className="button button-primary full" onClick={() => setScreen('quiz')}>Dpを確定してアンケートへ　→</button><button className="text-button" onClick={reset}>← 最初から入力する</button>
     </section>}
 
-    {screen === 'quiz' && <section className="quiz"><div className="section-heading"><div><p className="kicker">STEP 3 / MBTI</p><h2>あなたのタイプを<br />見つけよう。</h2></div><span className="step-dot">03</span></div><div className="notice">9問に答えると、4つの軸からドパガキMBTIを判定します。</div>{MBTI_QUESTIONS.map((item, index) => <fieldset className="question" key={item.question}><legend>Q{index + 1}. {item.question}</legend><div className="answer-grid">{item.options.map((option) => <label className={`answer-option ${answers[index]?.axis === option.axis && answers[index]?.points === option.points ? 'selected' : ''}`} key={option.label}><input type="radio" name={`q-${index}`} checked={answers[index]?.axis === option.axis && answers[index]?.points === option.points} onChange={() => setAnswers((current) => ({ ...current, [index]: { axis: option.axis, points: option.points } }))} />{option.label}</label>)}</div></fieldset>)}<button className="button button-primary full" disabled={Object.keys(answers).length < MBTI_QUESTIONS.length} onClick={() => setScreen('result')}>結果を見る　→</button><button className="text-button" onClick={() => setScreen('review')}>← Dp入力に戻る</button></section>}
+    {screen === 'quiz' && <section className="quiz"><div className="section-heading"><div><p className="kicker">STEP 3 / MBTI</p><h2>あなたのタイプを<br />見つけよう。</h2></div><span className="step-dot">03</span></div><div className="notice">{MBTI_QUESTIONS.length}問に答えると、4つの軸からドパガキMBTIを判定します。</div>{error && <p className="error" role="alert">{error}</p>}{MBTI_QUESTIONS.map((item, index) => <fieldset className="question" key={item.question}><legend>Q{index + 1}. {item.question}</legend><div className="answer-grid">{item.options.map((option) => <label className={`answer-option ${answers[index]?.axis === option.axis && answers[index]?.points === option.points ? 'selected' : ''}`} key={option.label}><input type="radio" name={`q-${index}`} checked={answers[index]?.axis === option.axis && answers[index]?.points === option.points} onChange={() => setAnswers((current) => ({ ...current, [index]: { axis: option.axis, points: option.points } }))} />{option.label}</label>)}</div></fieldset>)}<button className="button button-primary full" disabled={Object.keys(answers).length < MBTI_QUESTIONS.length} onClick={() => void showResult()}>結果を見る　→</button><button className="text-button" onClick={() => setScreen('review')}>← Dp入力に戻る</button></section>}
 
-    {screen === 'result' && <section className="result"><p className="kicker">YOUR RESULT</p><h2>診断結果</h2><div className="score-card result-score"><span>1日あたりのドパガキポイント</span><strong>{total.toFixed(1)}<small>Dp</small></strong><div className="mbti-result">ドパガキMBTI <b>{mbti}</b></div><p>あなたの回答から導いた、4つの軸のドパガキタイプです。</p></div>
+    {screen === 'result' && insight && <section className="result"><p className="kicker">YOUR RESULT</p><h2>診断結果</h2><div className={`score-card result-score result-intensity-${resultIntensity(displayTotal)}`}><span>1日あたりのドパガキポイント</span><strong>{displayTotal.toFixed(1)}<small>Dp</small></strong><div className="mbti-result">ドパガキMBTI <b>{displayMbti}</b></div><div className="type-inline"><span>{typeProfile.code}</span><strong>{typeProfile.name}</strong><small>{typeProfile.trait}</small></div><p>あなたの回答から導いた、4つの軸のドパガキタイプです。</p></div>
+      <div className="axis-breakdown"><div className="axis-header"><p className="kicker">AXIS BALANCE</p><h3>四つの軸の傾向</h3></div>{axisSummary.map((axis) => <div className="axis-item" key={axis.label}><div className="axis-meta"><span>{axis.label} ({axis.leftCode}/{axis.rightCode})</span><strong>{axis.leftPercent}% {axis.leftLabel}</strong></div><div className="axis-rail" aria-label={`${axis.label}: ${axis.leftLabel} ${axis.leftPercent}%, ${axis.rightLabel} ${axis.rightPercent}%`}><div className="axis-segment axis-left" style={{ width: `${axis.leftPercent}%` }} /><div className="axis-segment axis-right" style={{ width: `${axis.rightPercent}%` }} /></div><div className="axis-legend"><span>{axis.leftLabel} ({axis.leftCode})</span><span>{axis.rightLabel} ({axis.rightCode})</span></div></div>)}</div>
       <div className="result-block"><h3>計算の内訳</h3>{rows.map((row) => <div className="breakdown" key={row.id}><div><strong>{row.appName}</strong><span>{row.hours.toFixed(2)}時間 × {row.rate} Dp</span></div><b className={row.points < 0 ? 'negative' : ''}>{row.points >= 0 ? '+' : ''}{row.points.toFixed(1)}</b></div>)}</div>
-      <div className="result-block"><h3>影響が大きいアプリ</h3>{[...rows].sort((a, b) => Math.abs(b.points) - Math.abs(a.points)).slice(0, 3).map((row) => <div className="impact" key={row.id}><span>{row.appName}</span><div className="impact-bar"><i style={{ width: `${Math.min(100, Math.abs(row.points) / Math.max(1, Math.abs(total)) * 100)}%` }} /></div><b>{row.points.toFixed(1)} Dp</b></div>)}</div>
+      <div className="result-block impact-block"><h3>影響が大きいアプリ</h3><div className="impact-chart-wrap"><div className="impact-donut" style={{ background: impactChart }}><div className="impact-donut-center"><strong>{impactRows[0]?.appName || 'アプリなし'}</strong><span>{impactRows[0]?.points.toFixed(1) ?? '0.0'} Dp</span></div></div><div className="impact-legend">{impactRows.map((row, index) => <div className="impact-legend-item" key={row.id}><span className="impact-swatch" style={{ background: ['#20b870', '#53d49a', '#cfe7d9'][index % 3] }} /> <div><strong>{row.appName}</strong><small>{row.points.toFixed(1)} Dp</small></div></div>)}</div></div></div>
       <div className="insight-block"><p className="kicker">PERSONAL INSIGHT</p><h3>AI分析</h3><p>{insight.analysis}</p><div className="first-step"><strong>改善の第一歩</strong><span>{insight.firstStep}</span></div><small>入力したDpとアンケート回答をもとにした、娯楽目的の提案です。</small></div>
-      <div className="result-actions"><button className="button button-dark" onClick={() => window.print()}>結果を印刷する</button><button className="button button-outline" onClick={() => navigator.share ? navigator.share({ title: 'ドパガキMBTIの結果', text: `${mbti}（${total.toFixed(1)} Dp）` }) : alert('共有機能はこの端末では利用できません')}>共有する</button></div><p className="disclaimer">これは娯楽目的の診断です。医学的・心理学的な診断ではありません。</p><button className="text-button" onClick={reset}>もう一度診断する</button>
+      <div className="result-actions"><button className="button button-dark" onClick={() => window.print()}>結果を印刷する</button><button className="button button-outline" onClick={() => navigator.share ? navigator.share({ title: 'ドパガキMBTIの結果', text: `${displayMbti}（${displayTotal.toFixed(1)} Dp）` }) : alert('共有機能はこの端末では利用できません')}>共有する</button></div><p className="disclaimer">これは娯楽目的の診断です。医学的・心理学的な診断ではありません。</p><button className="text-button" onClick={reset}>もう一度診断する</button>
     </section>}
     <footer>© DOPAGAKI CHECKER　/　遊びとしてお楽しみください</footer>
   </main>;
 }
 
-function parseDurationForInput(value: string) { const match = value.match(/(?:(\d+(?:\.\d+)?)時間)?\s*(?:(\d+(?:\.\d+)?)分)?/); if (!match || (!match[1] && !match[2])) return 0; return Number(match[1] || 0) + Number(match[2] || 0) / 60; }
+function buildAxisSummary(answers: Record<number, MbtiAnswer>) {
+  const totals = { F: 0, D: 0, S: 0, P: 0, R: 0, A: 0, N: 0, M: 0 };
+  Object.values(answers).forEach((answer) => {
+    totals[answer.axis] += answer.points;
+  });
 
-function buildInsight(mbti: string, rows: ScreenTimeRow[], total: number) {
-  const topApp = [...rows].sort((a, b) => Math.abs(b.points) - Math.abs(a.points))[0];
-  const focus = mbti[0] === 'F' ? 'ひとつのことに深く入り込める集中力' : '複数の刺激を切り替えながら動ける柔軟さ';
-  const rhythm = mbti[3] === 'N' ? '夜の時間に力を発揮しやすい生活リズム' : '朝から流れを作りやすい生活リズム';
-  const direction = mbti[2] === 'R' ? '通知やおすすめに引っ張られやすい傾向' : '目的を決めてスマホを使える傾向';
-  const timing = mbti[1] === 'S' ? '勢いがつくと長時間使いやすい' : '使う時間を自分で区切りやすい';
-  const firstStep = mbti[2] === 'R' ? 'スマホを開く前に「何をするか」を一言だけ決める' : mbti[1] === 'S' ? '使い始める前に15分のタイマーを1回だけ設定する' : '今日いちばん大切な用途を1つだけ先に終わらせる';
-  return {
-    analysis: `${mbti}のあなたは、${focus}を持ち、${rhythm}です。${direction}があり、${timing}タイプ。${topApp?.appName ? `今回のDpでは${topApp.appName}の影響が最も大きく、合計は${total.toFixed(1)} Dpでした。` : 'アプリの入力が増えるほど、より具体的な傾向を確認できます。'}`,
-    firstStep,
-  };
+  const groups = [
+    { label: '没入度', leftKey: 'F', rightKey: 'D', leftLabel: '没入型', rightLabel: '切替型', leftCode: 'F', rightCode: 'D' },
+    { label: '自己管理', leftKey: 'S', rightKey: 'P', leftLabel: '衝動型', rightLabel: '計画型', leftCode: 'S', rightCode: 'P' },
+    { label: '刺激反応', leftKey: 'R', rightKey: 'A', leftLabel: '反応型', rightLabel: '目的型', leftCode: 'R', rightCode: 'A' },
+    { label: '生活リズム', leftKey: 'N', rightKey: 'M', leftLabel: '夜型', rightLabel: '朝型', leftCode: 'N', rightCode: 'M' },
+  ] as const;
+
+  return groups.map((group) => {
+    const left = totals[group.leftKey];
+    const right = totals[group.rightKey];
+    const total = left + right || 1;
+    const leftPercent = Math.round((left / total) * 100);
+    const rightPercent = 100 - leftPercent;
+
+    return {
+      label: group.label,
+      leftLabel: group.leftLabel,
+      rightLabel: group.rightLabel,
+      leftCode: group.leftCode,
+      rightCode: group.rightCode,
+      leftPercent,
+      rightPercent,
+    };
+  });
 }
+
+function resultIntensity(points: number) {
+  const normalized = Math.max(0, Math.min(100, points));
+  return Math.min(4, Math.floor(normalized / 20));
+}
+
