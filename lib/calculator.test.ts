@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { POST } from '../app/api/analyze/route';
+import { DELETE } from '../app/api/ranking/route';
 import { analyze } from './analysis';
 import { dailyHours, makeRow, mbtiFor, parseDuration, personalityTypeOf, totalPoints } from './calculator';
 
@@ -7,6 +8,8 @@ vi.mock('../lib/supabase', () => ({
   isDatabaseConfigured: () => true,
   saveRankingEntry: vi.fn().mockRejectedValue(new Error('DB failed')),
   saveTeamRankingEntry: vi.fn().mockResolvedValue(true),
+  resetRankingEntries: vi.fn().mockResolvedValue(true),
+  resetTeamRankingEntries: vi.fn().mockResolvedValue(true),
 }));
 
 describe('ドパガキ計算', () => {
@@ -84,5 +87,12 @@ describe('ドパガキ計算', () => {
     });
     expect(high.insight.analysis).toMatch(/危険|注意|強い/);
     expect(high.insight.firstStep).toMatch(/今すぐ|やめる|休む|制限/);
+  });
+
+  it('ランキングをリセットできる', async () => {
+    const response = await DELETE(new Request('http://localhost/api/ranking', { method: 'DELETE' }));
+    expect(response.status).toBe(200);
+    const json = await response.json() as { reset: boolean };
+    expect(json.reset).toBe(true);
   });
 });

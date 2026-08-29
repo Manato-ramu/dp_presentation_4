@@ -294,6 +294,35 @@ select:focus {
   padding-top: 5px;
 }
 
+.leaderboard-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.leaderboard-tools > span {
+  font: 700 10px 'DM Sans';
+  color: #6d7c78;
+  letter-spacing: 0.08em;
+}
+
+.mini-reset-button {
+  border: 1px solid rgba(18, 63, 54, 0.14);
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 6px 10px;
+  font: 700 10px 'DM Sans';
+  line-height: 1;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.mini-reset-button:hover {
+  background: rgba(20, 182, 113, 0.08);
+  border-color: rgba(20, 182, 113, 0.2);
+  transform: translateY(-1px);
+}
+
 .leaderboard ol {
   list-style: none;
   padding: 0;
@@ -380,6 +409,35 @@ select:focus {
 
 .period-control select {
   min-width: 120px;
+}
+
+.app-name-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.app-icon {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #ebfff4 0%, #eef3ff 100%);
+  border: 1px solid rgba(18, 63, 54, 0.08);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(18, 63, 54, 0.02);
+  flex-shrink: 0;
+}
+
+.app-icon img {
+  width: 18px;
+  height: 18px;
+  display: block;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 3px rgba(15, 118, 110, 0.15));
 }
 
 .table-wrap {

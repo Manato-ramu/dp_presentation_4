@@ -8,6 +8,25 @@ import { dedupeLeaderboardEntries } from '../lib/ranking';
 
 const periodLabels: Record<Period, string> = { daily: '1日', average: '日平均', weekly: '1週間' };
 const APP_GENRES: Record<string, Genre> = { TikTok: 'TikTok', YouTube: 'YouTube', ゲーム: 'ゲーム', 'Twitter（現X）': 'Twitter（現X）', Spotify: '音楽系', 'Apple Music': '音楽系', ニコニコ動画: 'ニコニコ動画', Instagram: 'Instagram', BeReal: 'BeReal', Setlog: 'Setlog', 音楽系: '音楽系', 漫画系: '漫画系', ストリーミング配信系: 'ストリーミング配信系', '本・読書系': '本・読書系', '新聞・ニュース系': '新聞・ニュース系', '運動・フィットネス系': '運動・フィットネス系', '勉強・学習系': '勉強・学習系' };
+const APP_ICONS: Record<string, string> = {
+  TikTok: 'https://svgl.app/library/tiktok-icon-light.svg',
+  YouTube: 'https://svgl.app/library/youtube.svg',
+  ゲーム: 'https://svgl.app/library/playstation.svg',
+  'Twitter（現X）': 'https://svgl.app/library/x.svg',
+  Spotify: 'https://svgl.app/library/spotify.svg',
+  'Apple Music': 'https://svgl.app/library/apple-music-icon.svg',
+  ニコニコ動画: 'https://svgl.app/library/niconico.svg',
+  Instagram: 'https://svgl.app/library/instagram-icon.svg',
+  BeReal: 'https://svgl.app/library/bereal.svg',
+  Setlog: 'https://svgl.app/library/clickup.svg',
+  音楽系: 'https://svgl.app/library/spotify.svg',
+  漫画系: 'https://svgl.app/library/book-open.svg',
+  ストリーミング配信系: 'https://svgl.app/library/youtube.svg',
+  '本・読書系': 'https://svgl.app/library/book.svg',
+  '新聞・ニュース系': 'https://svgl.app/library/newspaper.svg',
+  '運動・フィットネス系': 'https://svgl.app/library/fitbit.svg',
+  '勉強・学習系': 'https://svgl.app/library/brain.svg',
+};
 const APP_NAMES = Object.keys(APP_GENRES);
 const DEFAULT_APP_CANDIDATES = ['TikTok', 'YouTube', 'ゲーム', 'Instagram', 'Twitter（現X）', 'Spotify', 'Apple Music'];
 const LEADERBOARD_KEY = 'dopagaki-checker-leaderboard';
@@ -113,7 +132,26 @@ export default function Home() {
     }));
   }
   function addRow() { setRows((current) => [...current, makeRow({ id: crypto.randomUUID(), appName: '', durationText: '0', hours: 0, genre: '未分類' })]); }
+  function getAppIcon(appName: string, isDefaultRow: boolean) {
+    if (!isDefaultRow || !appName) return null;
+    const iconUrl = APP_ICONS[appName] ?? 'https://svgl.app/library/browser.svg';
+    return <img src={iconUrl} alt="" className="app-logo" />;
+  }
   function reset() { setRows(createInitialRows()); setAnswers({}); setAnalysisResult(null); setName(''); savedResult.current = false; setScreen('upload'); setError(''); }
+  async function resetRankings() {
+    const confirmed = window.confirm('ランキングをリセットしますか？');
+    if (!confirmed) return;
+
+    try {
+      await fetch('/api/ranking', { method: 'DELETE' });
+    } catch {
+      // no-op: DB がない場合でもローカルの表示だけをクリアする
+    }
+
+    setLeaderboard([]);
+    setTeamLeaderboard([]);
+    window.localStorage.removeItem(LEADERBOARD_KEY);
+  }
   function updateAppName(id: string, appName: string) { updateRow(id, { appName, genre: APP_GENRES[appName] || '未分類' }); }
   async function showResult() {
     setError('');
@@ -136,21 +174,27 @@ export default function Home() {
 
   return <main className="shell">
     <header className="topbar"><div className="brand-mark"><Image src="/logo.png" alt="ドパガキチェッカー" width={180} height={100} priority /></div><div><p className="eyebrow">SCREEN TIME CHECK</p><h1>ドパガキチェッカー</h1></div><span className="version">v1.0</span></header>
-    {screen === 'upload' && <section className="intro"><p className="kicker">そこのドパガキ、止まりなさい！</p><h2>君のドパり具合、<br /><em>知りたくないか？</em></h2><p className="lead">アプリ名と使用時間を入力し、あなたのドパリ具合を可視化しましょう。</p>
+    {screen === 'upload' && <section className="intro"><p className="kicker">そこのドパガキ、止まりなさい！</p><h2>君のドパり具合、<br /><em>知りたくないか？</em></h2><p className="lead">アプリ名と使用時間を入力し、あなたのドパり具合を可視化しましょう。</p>
       <label className="name-field">あなたの名前<input aria-label="名前" value={name} maxLength={30} placeholder="ニックネーム" onChange={(event) => setName(event.target.value)} /></label>
       <label className="name-field">チーム名<input aria-label="チーム名" value={teamName} maxLength={30} placeholder="チーム名" onChange={(event) => setTeamName(event.target.value)} /></label>
       {error && <p className="error" role="alert">{error}</p>}
       <button className="button button-primary full" disabled={!name.trim()} onClick={() => setScreen('review')}>入力をはじめる　→</button>
       <p className="privacy">名前と診断結果は、この端末のランキング表示にのみ保存されます。</p>
-      <div className="leaderboard"><div className="leaderboard-heading"><div><p className="kicker">LOCAL RANKING</p><h3>個人ランキング</h3></div><span>BEST 50</span></div>{leaderboard.length === 0 ? <p className="empty-ranking">まだランキングがありません。最初の診断者になろう。</p> : <><ol>{leaderboard.map((entry, index) => <li key={entry.id}><b>{index + 1}</b><span>{entry.name}</span><strong>{entry.points.toFixed(1)} Dp</strong><code>{entry.mbti}</code></li>)}</ol><p className="average-points">参加者の平均：<strong>{averagePoints?.toFixed(1)} Dp</strong></p></>}<small>この端末に保存されたランキングです。</small></div>
-      <div className="leaderboard"><div className="leaderboard-heading"><div><p className="kicker">TEAM RANKING</p><h3>チーム平均ランキング</h3></div><span>BEST 10</span></div>{teamLeaderboard.length === 0 ? <p className="empty-ranking">まだチームランキングがありません。</p> : <><ol>{teamLeaderboard.map((entry, index) => <li key={`${entry.teamName}-${index}`}><b>{index + 1}</b><span>{entry.teamName}</span><strong>{entry.averagePoints.toFixed(1)} Dp</strong><code>{entry.memberCount}人</code></li>)}</ol></>}<small>チームごとの平均 Dp で並びます。</small></div>
+      <div className="leaderboard"><div className="leaderboard-heading"><div><p className="kicker">LOCAL RANKING</p><h3>個人ランキング</h3></div><div className="leaderboard-tools"><span>BEST 50</span><button className="mini-reset-button" onClick={() => void resetRankings()}>リセット</button></div></div>{leaderboard.length === 0 ? <p className="empty-ranking">まだランキングがありません。最初の診断者になろう。</p> : <><ol>{leaderboard.map((entry, index) => <li key={entry.id}><b>{index + 1}</b><span>{entry.name}</span><strong>{entry.points.toFixed(1)} Dp</strong><code>{entry.mbti}</code></li>)}</ol><p className="average-points">参加者の平均：<strong>{averagePoints?.toFixed(1)} Dp</strong></p></>}<small>この端末に保存されたランキングです。</small></div>
+      <div className="leaderboard"><div className="leaderboard-heading"><div><p className="kicker">TEAM RANKING</p><h3>チーム平均ランキング</h3></div><div className="leaderboard-tools"><span>BEST 10</span><button className="mini-reset-button" onClick={() => void resetRankings()}>リセット</button></div></div>{teamLeaderboard.length === 0 ? <p className="empty-ranking">まだチームランキングがありません。</p> : <><ol>{teamLeaderboard.map((entry, index) => <li key={`${entry.teamName}-${index}`}><b>{index + 1}</b><span>{entry.teamName}</span><strong>{entry.averagePoints.toFixed(1)} Dp</strong><code>{entry.memberCount}人</code></li>)}</ol></>}<small>チームごとの平均 Dp で並びます。</small></div>
     </section>}
 
     {screen === 'review' && <section className="review"><div className="section-heading"><div><p className="kicker">STEP 2 / 入力</p><h2>使用時間を入力して、<br />Dpを確認しよう。</h2></div><span className="step-dot">02</span></div>
       <div className="notice">よく使うアプリはあらかじめ入っています。時間だけ入力して、必要なら追加でアプリを増やせます。</div>
       <label className="period-control">対象期間<select value={period} onChange={(event) => setPeriod(event.target.value as Period)}>{Object.entries(periodLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       {period === 'weekly' && <p className="conversion">週合計から1日平均へ換算しました</p>}
-      <div className="table-wrap"><table><thead><tr><th>アプリ</th><th>使用時間（分）</th><th>ジャンル</th><th>Dp</th><th /></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><input list="app-names" aria-label="アプリ名" placeholder="アプリ名を入力" value={row.appName} onChange={(event) => updateAppName(row.id, event.target.value)} /></td><td><input type="number" min="0" step="1" inputMode="numeric" aria-label="使用時間（分）" value={row.durationText} onChange={(event) => { const value = event.target.value; updateRow(row.id, { durationText: value, hours: value === '' ? 0 : Number(value) / 60 }); }} /><small>{row.hours.toFixed(2)} h</small></td><td><select aria-label="ジャンル" value={row.genre} onChange={(event) => updateRow(row.id, { genre: event.target.value as ScreenTimeRow['genre'] })}>{GENRES.map((genre) => <option key={genre}>{genre}</option>)}</select></td><td className={row.points < 0 ? 'negative' : ''}>{row.points.toFixed(1)}</td><td><button className="icon-button" aria-label="削除" onClick={() => setRows(rows.filter((item) => item.id !== row.id))}>×</button></td></tr>)}</tbody></table></div><datalist id="app-names">{APP_NAMES.map((name) => <option key={name} value={name} />)}</datalist>
+      <div className="table-wrap"><table><thead><tr><th>アプリ</th><th>使用時間（分）</th><th>ジャンル</th><th /></tr></thead><tbody>{rows.map((row) => {
+        const isDefaultRow = DEFAULT_APP_CANDIDATES.includes(row.appName);
+        const genreSelect = isDefaultRow ? <span className="genre-readonly">{row.genre}</span> : <select aria-label="ジャンル" value={row.genre} onChange={(event) => updateRow(row.id, { genre: event.target.value as ScreenTimeRow['genre'] })}>{GENRES.map((genre) => <option key={genre}>{genre}</option>)}</select>;
+        return (
+          <tr key={row.id}><td><div className="app-name-field"><span className="app-icon" aria-hidden="true">{getAppIcon(row.appName, isDefaultRow)}</span><input list="app-names" aria-label="アプリ名" placeholder="アプリ名を入力" value={row.appName} onChange={(event) => updateAppName(row.id, event.target.value)} /></div></td><td><input type="number" min="0" step="1" inputMode="numeric" aria-label="使用時間（分）" value={row.durationText} onChange={(event) => { const value = event.target.value; updateRow(row.id, { durationText: value, hours: value === '' ? 0 : Number(value) / 60 }); }} /></td><td>{genreSelect}</td><td><button className="icon-button" aria-label="削除" onClick={() => setRows(rows.filter((item) => item.id !== row.id))}>×</button></td></tr>
+        );
+      })}</tbody></table></div><datalist id="app-names">{APP_NAMES.map((name) => <option key={name} value={name} />)}</datalist>
       <button className="add-row" onClick={addRow}>＋ アプリを追加</button>
       <button className="button button-primary full" onClick={() => setScreen('quiz')}>Dpを確定してアンケートへ　→</button><button className="text-button" onClick={reset}>← 最初から入力する</button>
     </section>}
@@ -162,7 +206,16 @@ export default function Home() {
       <div className="result-block"><h3>計算の内訳</h3>{rows.map((row) => <div className="breakdown" key={row.id}><div><strong>{row.appName}</strong><span>{row.hours.toFixed(2)}時間 × {row.rate} Dp</span></div><b className={row.points < 0 ? 'negative' : ''}>{row.points >= 0 ? '+' : ''}{row.points.toFixed(1)}</b></div>)}</div>
       <div className="result-block impact-block"><h3>影響が大きいアプリ</h3><div className="impact-chart-wrap"><div className="impact-donut" style={{ background: impactChart }}><div className="impact-donut-center"><strong>{impactRows[0]?.appName || 'アプリなし'}</strong><span>{impactRows[0]?.points.toFixed(1) ?? '0.0'} Dp</span></div></div><div className="impact-legend">{impactRows.map((row, index) => <div className="impact-legend-item" key={row.id}><span className="impact-swatch" style={{ background: ['#20b870', '#53d49a', '#cfe7d9'][index % 3] }} /> <div><strong>{row.appName}</strong><small>{row.points.toFixed(1)} Dp</small></div></div>)}</div></div></div>
       <div className="insight-block"><p className="kicker">PERSONAL INSIGHT</p><h3>AI分析</h3><p>{insight.analysis}</p><div className="first-step"><strong>改善の第一歩</strong><span>{insight.firstStep}</span></div><small>入力したDpとアンケート回答をもとにした、娯楽目的の提案です。</small></div>
-      <div className="result-actions"><button className="button button-dark" onClick={() => window.print()}>結果を印刷する</button><button className="button button-outline" onClick={() => navigator.share ? navigator.share({ title: 'ドパガキMBTIの結果', text: `${displayMbti}（${displayTotal.toFixed(1)} Dp）` }) : alert('共有機能はこの端末では利用できません')}>共有する</button></div><p className="disclaimer">これは娯楽目的の診断です。医学的・心理学的な診断ではありません。</p><button className="text-button" onClick={reset}>もう一度診断する</button>
+      <div className="result-actions"><button className="button button-dark" onClick={() => window.print()}>結果を印刷する</button><button className="button button-outline" onClick={() => {
+        const shareTeam = teamName.trim() || '無所属';
+        const shareText = `${name.trim() || '匿名ユーザー'} / ${shareTeam} / ${displayTotal.toFixed(1)} Dp / ${dpRank} / ${displayMbti}`;
+        if (navigator.share) {
+          navigator.share({ title: 'ドパガキMBTIの結果', text: shareText });
+          return;
+        }
+        void navigator.clipboard?.writeText(shareText);
+        alert('共有内容をコピーしました。\n' + shareText);
+      }}>共有する</button></div><p className="disclaimer">これは娯楽目的の診断です。医学的・心理学的な診断ではありません。</p><button className="text-button" onClick={reset}>もう一度診断する</button>
     </section>}
     <footer>© DOPAGAKI CHECKER　/　遊びとしてお楽しみください</footer>
   </main>;

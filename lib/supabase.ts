@@ -84,6 +84,22 @@ export async function getTeamRankingEntries(): Promise<TeamRankingEntry[]> {
     .sort((a, b) => b.averagePoints - a.averagePoints || a.teamName.localeCompare(b.teamName));
 }
 
+export async function resetRankingEntries() {
+  const client = getClient();
+  if (!client) return false;
+  const { error } = await client.from('ranking_entries').delete().neq('id', '00000000-0000-0000-0000-000000000000');
+  if (error) throw error;
+  return true;
+}
+
+export async function resetTeamRankingEntries() {
+  const client = getClient();
+  if (!client) return false;
+  const { error } = await client.from('team_results').delete().neq('team_name', '');
+  if (error) throw error;
+  return true;
+}
+
 export function isDatabaseConfigured() {
   return Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
 }
