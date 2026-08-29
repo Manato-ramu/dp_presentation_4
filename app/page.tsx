@@ -6,9 +6,9 @@ import type { AnalyzeResult } from '../lib/analysis';
 import { GENRES, MBTI_QUESTIONS, PERSONALITY_TYPE_ROWS, makeRow, mbtiFor, personalityTypeOf, totalPoints, type Genre, type MbtiAnswer, type Period, type ScreenTimeRow } from '../lib/calculator';
 
 const periodLabels: Record<Period, string> = { daily: '1日', average: '日平均', weekly: '1週間' };
-const APP_GENRES: Record<string, Genre> = { TikTok: 'TikTok', YouTube: 'YouTube', ゲーム: 'ゲーム', 'Twitter（現X）': 'Twitter（現X）', ニコニコ動画: 'ニコニコ動画', Instagram: 'Instagram', BeReal: 'BeReal', Setlog: 'Setlog', 音楽系: '音楽系', 漫画系: '漫画系', ストリーミング配信系: 'ストリーミング配信系', '本・読書系': '本・読書系', '新聞・ニュース系': '新聞・ニュース系', '運動・フィットネス系': '運動・フィットネス系', '勉強・学習系': '勉強・学習系' };
+const APP_GENRES: Record<string, Genre> = { TikTok: 'TikTok', YouTube: 'YouTube', ゲーム: 'ゲーム', 'Twitter（現X）': 'Twitter（現X）', Spotify: '音楽系', 'Apple Music': '音楽系', ニコニコ動画: 'ニコニコ動画', Instagram: 'Instagram', BeReal: 'BeReal', Setlog: 'Setlog', 音楽系: '音楽系', 漫画系: '漫画系', ストリーミング配信系: 'ストリーミング配信系', '本・読書系': '本・読書系', '新聞・ニュース系': '新聞・ニュース系', '運動・フィットネス系': '運動・フィットネス系', '勉強・学習系': '勉強・学習系' };
 const APP_NAMES = Object.keys(APP_GENRES);
-const DEFAULT_APP_CANDIDATES = ['TikTok', 'YouTube', 'ゲーム', 'Instagram', 'Twitter（現X）', 'ニコニコ動画'];
+const DEFAULT_APP_CANDIDATES = ['TikTok', 'YouTube', 'ゲーム', 'Instagram', 'Twitter（現X）', 'Spotify', 'Apple Music'];
 const LEADERBOARD_KEY = 'dopagaki-checker-leaderboard';
 
 function createInitialRows(): ScreenTimeRow[] {
@@ -48,6 +48,7 @@ export default function Home() {
   const axisSummary = useMemo(() => buildAxisSummary(answers), [answers]);
   const typeProfile = personalityTypeOf(displayMbti);
   const currentTypeCode = displayMbti.toUpperCase();
+  const dpRank = getDpRank(displayTotal);
   const impactRows = useMemo(() => [...rows].map((row) => ({ ...row, impact: Math.abs(row.points) })).sort((a, b) => b.impact - a.impact).slice(0, 3), [rows]);
   const impactTotal = impactRows.reduce((sum, row) => sum + row.impact, 0) || 1;
   const impactChart = useMemo(() => {
@@ -70,6 +71,10 @@ export default function Home() {
       if (stored) setLeaderboard(JSON.parse(stored) as LeaderboardEntry[]);
     } catch { setLeaderboard([]); }
   }, []);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [screen]);
 
   useEffect(() => {
     if (screen !== 'result' || savedResult.current || !name.trim()) return;
@@ -117,13 +122,12 @@ export default function Home() {
       {period === 'weekly' && <p className="conversion">週合計から1日平均へ換算しました</p>}
       <div className="table-wrap"><table><thead><tr><th>アプリ</th><th>使用時間（分）</th><th>ジャンル</th><th>Dp</th><th /></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><input list="app-names" aria-label="アプリ名" placeholder="アプリ名を入力" value={row.appName} onChange={(event) => updateAppName(row.id, event.target.value)} /></td><td><input type="number" min="0" step="1" inputMode="numeric" aria-label="使用時間（分）" value={row.durationText} onChange={(event) => { const value = event.target.value; updateRow(row.id, { durationText: value, hours: value === '' ? 0 : Number(value) / 60 }); }} /><small>{row.hours.toFixed(2)} h</small></td><td><select aria-label="ジャンル" value={row.genre} onChange={(event) => updateRow(row.id, { genre: event.target.value as ScreenTimeRow['genre'] })}>{GENRES.map((genre) => <option key={genre}>{genre}</option>)}</select></td><td className={row.points < 0 ? 'negative' : ''}>{row.points.toFixed(1)}</td><td><button className="icon-button" aria-label="削除" onClick={() => setRows(rows.filter((item) => item.id !== row.id))}>×</button></td></tr>)}</tbody></table></div><datalist id="app-names">{APP_NAMES.map((name) => <option key={name} value={name} />)}</datalist>
       <button className="add-row" onClick={addRow}>＋ アプリを追加</button>
-      <div className="sticky-total"><div><span>1日あたりの合計</span><strong>{total.toFixed(1)} <small>Dp</small></strong></div></div>
       <button className="button button-primary full" onClick={() => setScreen('quiz')}>Dpを確定してアンケートへ　→</button><button className="text-button" onClick={reset}>← 最初から入力する</button>
     </section>}
 
     {screen === 'quiz' && <section className="quiz"><div className="section-heading"><div><p className="kicker">STEP 3 / MBTI</p><h2>あなたのタイプを<br />見つけよう。</h2></div><span className="step-dot">03</span></div><div className="notice">{MBTI_QUESTIONS.length}問に答えると、4つの軸からドパガキMBTIを判定します。</div>{error && <p className="error" role="alert">{error}</p>}{MBTI_QUESTIONS.map((item, index) => <fieldset className="question" key={item.question}><legend>Q{index + 1}. {item.question}</legend><div className="answer-grid">{item.options.map((option) => <label className={`answer-option ${answers[index]?.axis === option.axis && answers[index]?.points === option.points ? 'selected' : ''}`} key={option.label}><input type="radio" name={`q-${index}`} checked={answers[index]?.axis === option.axis && answers[index]?.points === option.points} onChange={() => setAnswers((current) => ({ ...current, [index]: { axis: option.axis, points: option.points } }))} />{option.label}</label>)}</div></fieldset>)}<button className="button button-primary full" disabled={Object.keys(answers).length < MBTI_QUESTIONS.length} onClick={() => void showResult()}>結果を見る　→</button><button className="text-button" onClick={() => setScreen('review')}>← Dp入力に戻る</button></section>}
 
-    {screen === 'result' && insight && <section className="result"><p className="kicker">YOUR RESULT</p><h2>診断結果</h2><div className={`score-card result-score result-intensity-${resultIntensity(displayTotal)}`}><span>1日あたりのドパガキポイント</span><strong>{displayTotal.toFixed(1)}<small>Dp</small></strong><div className="mbti-result">ドパガキMBTI <b>{displayMbti}</b></div><div className="type-inline"><span>{typeProfile.code}</span><strong>{typeProfile.name}</strong><small>{typeProfile.trait}</small></div><p>あなたの回答から導いた、4つの軸のドパガキタイプです。</p></div>
+    {screen === 'result' && insight && <section className="result"><p className="kicker">YOUR RESULT</p><h2>診断結果</h2><div className={`score-card result-score result-intensity-${resultIntensity(displayTotal)}`}><span>1日あたりのドパガキポイント</span><strong>{displayTotal.toFixed(1)}<small>Dp</small></strong><div className="dp-rank">{dpRank}</div><div className="mbti-result"><span className="mbti-label"><span>ドパガキ</span><span>MBTI</span></span><b>{displayMbti}</b></div><div className="type-inline"><span>{typeProfile.code}</span><strong>{typeProfile.name}</strong><small>{typeProfile.trait}</small></div><p>あなたの回答から導いた、4つの軸のドパガキタイプです。</p></div>
       <div className="axis-breakdown"><div className="axis-header"><p className="kicker">AXIS BALANCE</p><h3>四つの軸の傾向</h3></div>{axisSummary.map((axis) => <div className="axis-item" key={axis.label}><div className="axis-meta"><span>{axis.label} ({axis.leftCode}/{axis.rightCode})</span><strong>{axis.leftPercent}% {axis.leftLabel}</strong></div><div className="axis-rail" aria-label={`${axis.label}: ${axis.leftLabel} ${axis.leftPercent}%, ${axis.rightLabel} ${axis.rightPercent}%`}><div className="axis-segment axis-left" style={{ width: `${axis.leftPercent}%` }} /><div className="axis-segment axis-right" style={{ width: `${axis.rightPercent}%` }} /></div><div className="axis-legend"><span>{axis.leftLabel} ({axis.leftCode})</span><span>{axis.rightLabel} ({axis.rightCode})</span></div></div>)}</div>
       <div className="result-block"><h3>計算の内訳</h3>{rows.map((row) => <div className="breakdown" key={row.id}><div><strong>{row.appName}</strong><span>{row.hours.toFixed(2)}時間 × {row.rate} Dp</span></div><b className={row.points < 0 ? 'negative' : ''}>{row.points >= 0 ? '+' : ''}{row.points.toFixed(1)}</b></div>)}</div>
       <div className="result-block impact-block"><h3>影響が大きいアプリ</h3><div className="impact-chart-wrap"><div className="impact-donut" style={{ background: impactChart }}><div className="impact-donut-center"><strong>{impactRows[0]?.appName || 'アプリなし'}</strong><span>{impactRows[0]?.points.toFixed(1) ?? '0.0'} Dp</span></div></div><div className="impact-legend">{impactRows.map((row, index) => <div className="impact-legend-item" key={row.id}><span className="impact-swatch" style={{ background: ['#20b870', '#53d49a', '#cfe7d9'][index % 3] }} /> <div><strong>{row.appName}</strong><small>{row.points.toFixed(1)} Dp</small></div></div>)}</div></div></div>
@@ -169,5 +173,12 @@ function buildAxisSummary(answers: Record<number, MbtiAnswer>) {
 function resultIntensity(points: number) {
   const normalized = Math.max(0, Math.min(100, points));
   return Math.min(4, Math.floor(normalized / 20));
+}
+
+function getDpRank(points: number): string {
+  if (points <= 10) return 'セロガキ';
+  if (points <= 30) return 'ドパガキ予備軍';
+  if (points <= 50) return 'ドパガキ';
+  return 'ドパ神';
 }
 
