@@ -357,6 +357,115 @@ select:focus {
   border-radius: 6px;
 }
 
+.mbti-rank-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 0 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #ecfff5 0%, #f3f8ff 100%);
+  border: 1px solid rgba(18, 63, 54, 0.08);
+}
+
+.mbti-rank-summary strong {
+  font: 800 12px 'DM Sans';
+  letter-spacing: 0.12em;
+  color: var(--pink);
+}
+
+.mbti-rank-summary span {
+  font: 800 18px 'DM Sans';
+  color: var(--ink);
+}
+
+.mbti-rank-summary em {
+  font: 700 12px 'DM Sans';
+  color: #2a7a5f;
+  font-style: normal;
+}
+
+.distribution-wrap {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: 16px;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.distribution-chart {
+  position: relative;
+  width: 130px;
+  height: 130px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 0 0 1px rgba(18, 63, 54, 0.05);
+}
+
+.distribution-chart::before {
+  content: '';
+  position: absolute;
+  inset: 22px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: inset 0 0 0 1px rgba(18, 63, 54, 0.04);
+}
+
+.distribution-center {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.distribution-center strong {
+  font: 800 20px 'DM Sans';
+  line-height: 1;
+}
+
+.distribution-center span {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.distribution-legend {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.distribution-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid rgba(18, 63, 54, 0.08);
+  padding-top: 8px;
+}
+
+.legend-swatch {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.distribution-legend strong {
+  display: block;
+  font-size: 11px;
+}
+
+.distribution-legend small {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+}
+
 .average-points {
   margin-top: 12px;
   font-size: 12px;

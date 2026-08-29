@@ -6,6 +6,13 @@ export type LeaderboardEntry = {
   createdAt: string;
 };
 
+export type TeamRankingEntry = {
+  teamName: string;
+  averagePoints: number;
+  memberCount: number;
+  lastUpdated: string;
+};
+
 export function dedupeLeaderboardEntries(entries: LeaderboardEntry[]): LeaderboardEntry[] {
   const bestByName = new Map<string, LeaderboardEntry>();
 
@@ -18,4 +25,8 @@ export function dedupeLeaderboardEntries(entries: LeaderboardEntry[]): Leaderboa
   }
 
   return Array.from(bestByName.values()).sort((a, b) => b.points - a.points || new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+}
+
+export function sortTeamRankingEntries(entries: TeamRankingEntry[]): TeamRankingEntry[] {
+  return [...entries].sort((a, b) => b.averagePoints - a.averagePoints || a.teamName.localeCompare(b.teamName));
 }

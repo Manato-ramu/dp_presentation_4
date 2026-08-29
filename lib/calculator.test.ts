@@ -4,6 +4,7 @@ import { POST as postEpisode } from '../app/api/episodes/route';
 import { DELETE } from '../app/api/ranking/route';
 import { analyze } from './analysis';
 import { dailyHours, makeRow, mbtiFor, parseDuration, personalityTypeOf, totalPoints } from './calculator';
+import { sortTeamRankingEntries } from './ranking';
 
 vi.mock('../lib/supabase', () => ({
   isDatabaseConfigured: () => true,
@@ -116,5 +117,15 @@ describe('ドパガキ計算', () => {
     expect(response.status).toBe(200);
     const json = await response.json() as { reset: boolean };
     expect(json.reset).toBe(true);
+  });
+
+  it('チーム平均ランキングは平均が大きい順に並ぶ', () => {
+    const entries = [
+      { teamName: 'B', averagePoints: 17.5, memberCount: 2, lastUpdated: '2026-01-01T00:00:00.000Z' },
+      { teamName: 'A', averagePoints: 32.1, memberCount: 3, lastUpdated: '2026-01-02T00:00:00.000Z' },
+      { teamName: 'C', averagePoints: 24.4, memberCount: 4, lastUpdated: '2026-01-03T00:00:00.000Z' },
+    ];
+
+    expect(sortTeamRankingEntries(entries).map((entry) => entry.teamName)).toEqual(['A', 'C', 'B']);
   });
 });
