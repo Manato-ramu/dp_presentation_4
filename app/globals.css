@@ -923,6 +923,85 @@ td.negative,
   gap: 8px;
 }
 
+.episode-section {
+  margin-top: 18px;
+}
+
+.episode-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.episode-form textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.episode-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.episode-item {
+  border: 1px solid rgba(18, 63, 54, 0.1);
+  background: rgba(255, 255, 255, 0.7);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.episode-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.episode-header strong {
+  font-size: 12px;
+}
+
+.episode-header span,
+.episode-header small,
+.episode-item footer {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.episode-item p {
+  margin: 0 0 8px;
+  line-height: 1.7;
+  font-size: 12px;
+}
+
+.episode-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.heart-button {
+  border: 0;
+  background: transparent;
+  color: #e0545d;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0;
+  margin-left: auto;
+  transition: transform 0.15s ease;
+}
+
+.heart-button:hover {
+  transform: scale(1.1);
+}
+
 .impact-swatch {
   display: block;
   width: 10px;

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
+import type { EpisodeEntry } from '../lib/supabase';
 import type { AnalyzeResult } from '../lib/analysis';
 import { GENRES, MBTI_QUESTIONS, PERSONALITY_TYPE_ROWS, makeRow, mbtiFor, personalityTypeOf, totalPoints, type Genre, type MbtiAnswer, type Period, type ScreenTimeRow } from '../lib/calculator';
 import { dedupeLeaderboardEntries } from '../lib/ranking';
@@ -58,6 +59,8 @@ export default function Home() {
   const [teamName, setTeamName] = useState('');
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [teamLeaderboard, setTeamLeaderboard] = useState<TeamRankingEntry[]>([]);
+  const [episodes, setEpisodes] = useState<EpisodeEntry[]>([]);
+  const [episodeText, setEpisodeText] = useState('');
   const [rows, setRows] = useState<ScreenTimeRow[]>(createInitialRows());
   const [period, setPeriod] = useState<Period>('daily');
   const [answers, setAnswers] = useState<Record<number, MbtiAnswer>>({});
@@ -108,6 +111,12 @@ export default function Home() {
       } catch { setLeaderboard([]); }
       setTeamLeaderboard([]);
     });
+
+    void fetch('/api/episodes').then(async (response) => {
+      if (!response.ok) return;
+      const data = await response.json() as { entries?: EpisodeEntry[] };
+      setEpisodes(data.entries ?? []);
+    }).catch(() => setEpisodes([]));
   }, []);
 
   useEffect(() => {
@@ -172,6 +181,51 @@ export default function Home() {
     } catch { setError('分析に失敗しました。もう一度お試しください。'); }
   }
 
+  async function submitEpisode() {
+    const content = episodeText.trim();
+    if (!name.trim() || content.length < 10) {
+      setError('名前を入力して、感想を10文字以上で書いてください。');
+      return;
+    }
+
+    try {
+      const response = await fetch('/api/episodes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nickname: name.trim(), teamName: teamName.trim() || '無所属', content, dpValue: displayTotal || 0, moodTag: 'ドパガキ' }),
+      });
+      if (!response.ok) throw new Error('投稿に失敗しました');
+      const data = await response.json() as { entry?: EpisodeEntry };
+      if (data.entry) {
+        setEpisodes((current) => [data.entry!, ...current].slice(0, 10));
+      }
+      setEpisodeText('');
+      setError('');
+    } catch {
+      setError('エピソードの投稿に失敗しました。');
+    }
+  }
+
+  async function toggleLike(episodeId: string) {
+    try {
+      const response = await fetch('/api/episodes', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ episodeId }),
+      });
+      if (!response.ok) throw new Error('ハート操作に失敗しました');
+      
+      // 投稿一覧をリロード
+      const getResponse = await fetch('/api/episodes');
+      if (getResponse.ok) {
+        const data = await getResponse.json() as { entries?: EpisodeEntry[] };
+        setEpisodes(data.entries ?? []);
+      }
+    } catch {
+      // エラーを無視（ハート操作の失敗）
+    }
+  }
+
   return <main className="shell">
     <header className="topbar"><div className="brand-mark"><Image src="/logo.png" alt="ドパガキチェッカー" width={180} height={100} priority /></div><div><p className="eyebrow">SCREEN TIME CHECK</p><h1>ドパガキチェッカー</h1></div><span className="version">v1.0</span></header>
     {screen === 'upload' && <section className="intro"><p className="kicker">そこのドパガキ、止まりなさい！</p><h2>君のドパり具合、<br /><em>知りたくないか？</em></h2><p className="lead">アプリ名と使用時間を入力し、あなたのドパり具合を可視化しましょう。</p>
@@ -182,6 +236,10 @@ export default function Home() {
       <p className="privacy">名前と診断結果は、この端末のランキング表示にのみ保存されます。</p>
       <div className="leaderboard"><div className="leaderboard-heading"><div><p className="kicker">LOCAL RANKING</p><h3>個人ランキング</h3></div><div className="leaderboard-tools"><span>BEST 50</span><button className="mini-reset-button" onClick={() => void resetRankings()}>リセット</button></div></div>{leaderboard.length === 0 ? <p className="empty-ranking">まだランキングがありません。最初の診断者になろう。</p> : <><ol>{leaderboard.map((entry, index) => <li key={entry.id}><b>{index + 1}</b><span>{entry.name}</span><strong>{entry.points.toFixed(1)} Dp</strong><code>{entry.mbti}</code></li>)}</ol><p className="average-points">参加者の平均：<strong>{averagePoints?.toFixed(1)} Dp</strong></p></>}<small>この端末に保存されたランキングです。</small></div>
       <div className="leaderboard"><div className="leaderboard-heading"><div><p className="kicker">TEAM RANKING</p><h3>チーム平均ランキング</h3></div><div className="leaderboard-tools"><span>BEST 10</span><button className="mini-reset-button" onClick={() => void resetRankings()}>リセット</button></div></div>{teamLeaderboard.length === 0 ? <p className="empty-ranking">まだチームランキングがありません。</p> : <><ol>{teamLeaderboard.map((entry, index) => <li key={`${entry.teamName}-${index}`}><b>{index + 1}</b><span>{entry.teamName}</span><strong>{entry.averagePoints.toFixed(1)} Dp</strong><code>{entry.memberCount}人</code></li>)}</ol></>}<small>チームごとの平均 Dp で並びます。</small></div>
+      <div className="episode-section"><h3>ドパガキエピソード</h3>
+        <div className="episode-form"><textarea value={episodeText} onChange={(event) => setEpisodeText(event.target.value)} rows={3} placeholder="例：深夜の3時間、気づいたらYouTubeに吸い込まれていた..." maxLength={300} /><button className="button button-dark" onClick={() => void submitEpisode()}>投稿する</button></div>
+        <div className="episode-list">{episodes.length === 0 ? <p className="empty-ranking">まだ投稿がありません。あなたのドパガキエピソードを残そう。</p> : episodes.map((entry) => <article className="episode-item" key={entry.id}><div className="episode-header"><strong>{entry.nickname}</strong><span>{entry.teamName}</span></div><p>{entry.content}</p><div className="episode-footer"><span>{entry.dpValue.toFixed(1)} Dp</span><span>{new Date(entry.createdAt).toLocaleDateString('ja-JP')}</span><button className="heart-button" onClick={() => void toggleLike(entry.id)}>❤ {entry.likesCount}</button></div></article>)}</div>
+      </div>
     </section>}
 
     {screen === 'review' && <section className="review"><div className="section-heading"><div><p className="kicker">STEP 2 / 入力</p><h2>使用時間を入力して、<br />Dpを確認しよう。</h2></div><span className="step-dot">02</span></div>

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { POST } from '../app/api/analyze/route';
+import { POST as postEpisode } from '../app/api/episodes/route';
 import { DELETE } from '../app/api/ranking/route';
 import { analyze } from './analysis';
 import { dailyHours, makeRow, mbtiFor, parseDuration, personalityTypeOf, totalPoints } from './calculator';
@@ -87,6 +88,27 @@ describe('ドパガキ計算', () => {
     });
     expect(high.insight.analysis).toMatch(/危険|注意|強い/);
     expect(high.insight.firstStep).toMatch(/今すぐ|やめる|休む|制限/);
+  });
+
+  it('ドパガキエピソードを投稿できる', async () => {
+    const response = await postEpisode(new Request('http://localhost/api/episodes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        nickname: 'テストユーザー',
+        teamName: '検証チーム',
+        content: '深夜に3時間YouTubeを見続けて、気づいたら朝だった。',
+        dpValue: 45,
+        moodTag: '夜ふかし',
+      }),
+    }));
+
+    expect(response.status).toBe(200);
+    const json = await response.json() as { success: boolean; saved: boolean; entry?: Record<string, unknown> };
+    expect(json.success).toBe(true);
+    // DB が無い場合は saved: false でもいい
+    expect(typeof json.saved).toBe('boolean');
+    expect(json.entry).toBeDefined();
   });
 
   it('ランキングをリセットできる', async () => {

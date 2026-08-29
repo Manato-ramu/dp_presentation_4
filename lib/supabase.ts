@@ -15,6 +15,18 @@ export type TeamRankingEntry = {
   lastUpdated: string;
 };
 
+export type EpisodeEntry = {
+  id: string;
+  nickname: string;
+  teamName: string;
+  content: string;
+  dpValue: number;
+  moodTag: string;
+  createdAt: string;
+  likesCount: number;
+  userLiked?: boolean;
+};
+
 function getClient() {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -98,6 +110,104 @@ export async function resetTeamRankingEntries() {
   const { error } = await client.from('team_results').delete().neq('team_name', '');
   if (error) throw error;
   return true;
+}
+
+export async function saveEpisode(episode: { nickname: string; teamName: string; content: string; dpValue: number; moodTag: string }) {
+  const client = getClient();
+  if (!client) return false;
+  const { error } = await client.from('episodes').insert({
+    nickname: episode.nickname,
+    team_name: episode.teamName || '',
+    content: episode.content,
+    dp_value: episode.dpValue,
+    mood_tag: episode.moodTag,
+  });
+  if (error) throw error;
+  return true;
+}
+
+export async function getEpisodes(limit: number = 10): Promise<EpisodeEntry[]> {
+  const client = getClient();
+  if (!client) return [];
+  const { data, error } = await client
+    .from('episodes')
+    .select('id, nickname, team_name, content, dp_value, mood_tag, created_at, likes_count')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    nickname: row.nickname,
+    teamName: row.team_name || '無所属',
+    content: row.content,
+    dpValue: Number(row.dp_value ?? 0),
+    moodTag: row.mood_tag || 'ドパガキ',
+    createdAt: row.created_at,
+    likesCount: Number(row.likes_count ?? 0),
+  }));
+}
+
+export async function toggleEpisodeLike(episodeId: string) {
+  const client = getClient();
+  if (!client) return false;
+  
+  try {
+    const { data: existing, error: checkError } = await client
+      .from('episode_likes')
+      .select('id')
+      .eq('episode_id', episodeId)
+      .single();
+
+    if (checkError?.code !== 'PGRST116') {
+      // Like exists, delete it
+      const { error: deleteError } = await client
+        .from('episode_likes')
+        .delete()
+        .eq('episode_id', episodeId);
+      if (deleteError) throw deleteError;
+      
+      // Decrement count
+      const { error: updateError } = await client
+        .from('episodes')
+        .update({ likes_count: Math.max(0, (await getEpisodeCurrentLikes(episodeId)) - 1) })
+        .eq('id', episodeId);
+      if (updateError) throw updateError;
+      
+      return false; // Unliked
+    } else {
+      // Like doesn't exist, create it
+      const { error: insertError } = await client
+        .from('episode_likes')
+        .insert({ episode_id: episodeId });
+      if (insertError) throw insertError;
+      
+      // Increment count
+      const { error: updateError } = await client
+        .from('episodes')
+        .update({ likes_count: (await getEpisodeCurrentLikes(episodeId)) + 1 })
+        .eq('id', episodeId);
+      if (updateError) throw updateError;
+      
+      return true; // Liked
+    }
+  } catch {
+    return false;
+  }
+}
+
+async function getEpisodeCurrentLikes(episodeId: string): Promise<number> {
+  const client = getClient();
+  if (!client) return 0;
+  
+  const { data, error } = await client
+    .from('episodes')
+    .select('likes_count')
+    .eq('id', episodeId)
+    .single();
+  
+  if (error) return 0;
+  return Number(data?.likes_count ?? 0);
 }
 
 export function isDatabaseConfigured() {
