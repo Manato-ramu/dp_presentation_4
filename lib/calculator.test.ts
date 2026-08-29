@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { POST } from '../app/api/analyze/route';
 import { analyze } from './analysis';
 import { dailyHours, makeRow, mbtiFor, parseDuration, totalPoints } from './calculator';
+
+vi.mock('../lib/supabase', () => ({
+  isDatabaseConfigured: () => true,
+  saveRankingEntry: vi.fn().mockRejectedValue(new Error('DB failed')),
+}));
 
 describe('ドパガキ計算', () => {
   it('分と時間を時間へ変換する', () => {
@@ -34,4 +40,23 @@ describe('ドパガキ計算', () => {
   it('反対側の回答も正しく判定する', () => expect(mbtiFor([
     { axis: 'D', points: 2 }, { axis: 'P', points: 2 }, { axis: 'A', points: 2 }, { axis: 'M', points: 2 },
   ])).toBe('DPAM'));
+
+  it('ランキング保存に失敗しても分析結果は返す', async () => {
+    const response = await POST(new Request('http://localhost/api/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        nickname: 'テストユーザー',
+        period: 'daily',
+        rows: [{ id: '1', appName: 'TikTok', durationText: '30分', hours: 0.5, genre: 'TikTok' }],
+        answers: [{ axis: 'F', points: 2 }, { axis: 'S', points: 2 }, { axis: 'R', points: 2 }, { axis: 'N', points: 2 }],
+      }),
+    }));
+
+    expect(response.status).toBe(200);
+    const json = await response.json() as { total: number; mbti: string; rankingSaved?: boolean };
+    expect(json.total).toBe(5);
+    expect(json.mbti).toBe('FSRN');
+    expect(json.rankingSaved).toBe(false);
+  });
 });

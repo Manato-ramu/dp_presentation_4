@@ -27,6 +27,7 @@ function createInitialRows(): ScreenTimeRow[] {
 }
 
 type LeaderboardEntry = { id: string; name: string; points: number; mbti: string; createdAt: string };
+type RankingResponse = { entries: LeaderboardEntry[]; average: number | null };
 
 type Screen = 'upload' | 'review' | 'quiz' | 'result';
 
@@ -63,10 +64,16 @@ export default function Home() {
   const averagePoints = leaderboard.length === 0 ? null : leaderboard.reduce((sum, entry) => sum + entry.points, 0) / leaderboard.length;
 
   useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem(LEADERBOARD_KEY);
-      if (stored) setLeaderboard(JSON.parse(stored) as LeaderboardEntry[]);
-    } catch { setLeaderboard([]); }
+    void fetch('/api/ranking').then(async (response) => {
+      if (!response.ok) throw new Error('ranking unavailable');
+      const data = await response.json() as RankingResponse;
+      setLeaderboard(data.entries);
+    }).catch(() => {
+      try {
+        const stored = window.localStorage.getItem(LEADERBOARD_KEY);
+        if (stored) setLeaderboard(JSON.parse(stored) as LeaderboardEntry[]);
+      } catch { setLeaderboard([]); }
+    });
   }, []);
 
   useEffect(() => {
@@ -92,9 +99,14 @@ export default function Home() {
   async function showResult() {
     setError('');
     try {
-      const response = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows, period, answers: Object.values(answers) }) });
+      const response = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nickname: name.trim(), rows, period, answers: Object.values(answers) }) });
       if (!response.ok) throw new Error('分析に失敗しました');
-      setAnalysisResult(await response.json() as AnalyzeResult);
+      const result = await response.json() as AnalyzeResult & { rankingSaved?: boolean };
+      setAnalysisResult(result);
+      if (result.rankingSaved) {
+        const rankingResponse = await fetch('/api/ranking');
+        if (rankingResponse.ok) setLeaderboard((await rankingResponse.json() as RankingResponse).entries);
+      }
       setScreen('result');
     } catch { setError('分析に失敗しました。もう一度お試しください。'); }
   }
