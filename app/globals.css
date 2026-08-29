@@ -2,21 +2,21 @@
 
 :root {
   --ink: #123f36;
-  --muted: #496d66;
-  --paper: #f9fffb;
+  --muted: #9aa7a2;
+  --paper: #1b2a3a;
   --yellow: #f1f7c4;
   --pink: #2bb673;
-  --mint: #dff8eb;
-  --line: #d5e9df;
-  --bg-start: #edfdf5;
-  --bg-end: #e8f6ed;
+  --mint: #ddeee3;
+  --line: #2d4055;
+  --bg-start: #dce7e1;
+  --bg-end: #cfe0d7;
 }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 body {
   margin: 0;
-  background: linear-gradient(180deg, var(--bg-start) 0%, #eff9f2 40%, var(--bg-end) 100%);
+  background: linear-gradient(180deg, var(--bg-start) 0%, #d0e0d6 38%, var(--bg-end) 100%);
   color: var(--ink);
   font-family: 'Noto Sans JP', sans-serif;
 }
@@ -44,8 +44,36 @@ button { cursor: pointer; }
   overflow: hidden;
   border: 1px solid rgba(18, 63, 54, 0.08);
   border-radius: 24px;
-  box-shadow: 0 22px 60px rgba(19, 63, 54, 0.12);
+  box-shadow: 0 22px 60px rgba(19, 63, 54, 0.08);
 }
+
+.result {
+  --result-bg: #eefaf4;
+  --result-accent: #1cb974;
+  --result-label: #ffffff;
+  --result-text: #123f36;
+}
+
+.result .score-card {
+  background: var(--result-bg);
+  color: var(--result-text);
+}
+
+.result .dp-rank {
+  background: var(--result-accent);
+  color: var(--result-label);
+}
+
+.result .mbti-result {
+  background: var(--result-accent);
+  color: var(--result-label);
+}
+
+.result .type-inline span,
+.result .type-inline small {
+  color: var(--result-text);
+}
+
 
 .topbar {
   display: flex;
@@ -617,9 +645,78 @@ td.negative,
 }
 .result-score.result-intensity-4 .mbti-result { background: #202333; }
 
+.rank-segokaki {
+  --result-bg: #dff8ff;
+  --result-accent: #9eddf8;
+  --result-label: #0d3b4f;
+  --result-text: #123f36;
+}
+
+.rank-prep {
+  --result-bg: #fff7d1;
+  --result-accent: #f2d46b;
+  --result-label: #1b1d1a;
+  --result-text: #123f36;
+}
+
+.rank-dopagaki {
+  --result-bg: #ffe2ec;
+  --result-accent: #e38db9;
+  --result-label: #ffffff;
+  --result-text: #3d1a22;
+}
+
+.rank-dopagami {
+  --result-bg: linear-gradient(135deg, #f1d7ff 0%, #ffbfd9 52%, #f1d7ff 100%);
+  --result-accent: #7a2c75;
+  --result-label: #fff4ff;
+  --result-text: #2d1730;
+}
+
+.result.rank-segokaki,
+.result.rank-prep,
+.result.rank-dopagaki,
+.result.rank-dopagami {
+  background: var(--result-bg);
+  color: var(--result-text);
+  border-radius: 20px;
+  padding: 18px 18px 24px;
+  border: 1px solid rgba(18, 63, 54, 0.08);
+}
+
+.result.rank-segokaki .dp-rank,
+.result.rank-prep .dp-rank,
+.result.rank-dopagaki .dp-rank,
+.result.rank-dopagami .dp-rank,
+.result.rank-segokaki .mbti-result,
+.result.rank-prep .mbti-result,
+.result.rank-dopagaki .mbti-result,
+.result.rank-dopagami .mbti-result {
+  background: var(--result-accent);
+  color: var(--result-label);
+}
+
+.result.rank-segokaki .score-card,
+.result.rank-prep .score-card,
+.result.rank-dopagaki .score-card,
+.result.rank-dopagami .score-card {
+  background: var(--result-bg);
+  color: var(--result-text);
+}
+
+.result.rank-dopagami .type-inline span,
+.result.rank-dopagami .type-inline small {
+  color: #3f2145;
+}
+
 @keyframes result-pulse {
   from { background-color: #ff6f91; }
   to { background-color: #ff8f67; }
+}
+
+@keyframes dopagami-shift {
+  from { background-position: 0% 50%; }
+  to { background-position: 100% 50%; }
 }
 
 .axis-breakdown {
