@@ -95,7 +95,7 @@ export async function PUT(request: Request) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(_request: Request) {
   try {
     if (!isDatabaseConfigured()) {
       return NextResponse.json({ reset: false, error: 'データベースが設定されていません' }, { status: 503 });
