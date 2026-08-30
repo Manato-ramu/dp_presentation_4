@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getEpisodes, isDatabaseConfigured, saveEpisode, toggleEpisodeLike } from '../../../lib/supabase';
+import { getEpisodes, isDatabaseConfigured, resetEpisodes, saveEpisode, toggleEpisodeLike } from '../../../lib/supabase';
 
 type EpisodePayload = {
   nickname: string;
@@ -92,5 +92,18 @@ export async function PUT(request: Request) {
     return NextResponse.json({ success: true, liked });
   } catch {
     return NextResponse.json({ error: 'いいねを更新できませんでした' }, { status: 400 });
+  }
+}
+
+export async function DELETE() {
+  try {
+    if (!isDatabaseConfigured()) {
+      return NextResponse.json({ reset: false, error: 'データベースが設定されていません' }, { status: 503 });
+    }
+
+    const reset = await resetEpisodes();
+    return NextResponse.json({ reset });
+  } catch {
+    return NextResponse.json({ reset: false, error: 'エピソードをリセットできませんでした' }, { status: 500 });
   }
 }

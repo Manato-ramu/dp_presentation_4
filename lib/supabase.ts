@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { normalizeTeamName } from './ranking';
 
 export type RankingEntry = {
   id: string;
@@ -44,7 +45,11 @@ export async function saveRankingEntry(entry: Omit<RankingEntry, 'id' | 'created
 export async function saveTeamRankingEntry(entry: { teamName: string; points: number }) {
   const client = getClient();
   if (!client) return false;
-  const { error } = await client.from('team_results').insert({ team_name: entry.teamName.trim(), points: entry.points });
+  const trimmed = entry.teamName.trim();
+  const canonical = trimmed.replace(/\s+/g, ' ');
+  const normalized = normalizeTeamName(trimmed);
+  if (!canonical || !normalized) return false;
+  const { error } = await client.from('team_results').insert({ team_name: canonical, points: entry.points });
   if (error) throw error;
   return true;
 }
@@ -73,13 +78,25 @@ export async function getTeamRankingEntries(): Promise<TeamRankingEntry[]> {
   const { data, error } = await client.from('team_results').select('team_name, points, created_at');
   if (error) throw error;
 
-  const grouped = new Map<string, { teamName: string; total: number; count: number; lastUpdated: string }>();
+  const grouped = new Map<string, { teamName: string; total: number; count: number; userKeys: Set<string>; lastUpdated: string }>();
   for (const row of data ?? []) {
-    const key = String(row.team_name).trim();
+    const rawTeamName = String(row.team_name ?? '').trim();
+    if (!rawTeamName) continue;
+
+    const key = rawTeamName.replace(/\s+/g, '').replace(/[　 ]+/g, '').trim().toLowerCase();
     if (!key) continue;
-    const current = grouped.get(key) ?? { teamName: key, total: 0, count: 0, lastUpdated: String(row.created_at ?? new Date().toISOString()) };
+
+    const current = grouped.get(key) ?? {
+      teamName: rawTeamName,
+      total: 0,
+      count: 0,
+      userKeys: new Set<string>(),
+      lastUpdated: String(row.created_at ?? new Date().toISOString()),
+    };
+
     current.total += Number(row.points ?? 0);
     current.count += 1;
+    current.userKeys.add(String(rawTeamName).trim().toLowerCase());
     if (new Date(String(row.created_at ?? 0)).getTime() > new Date(current.lastUpdated).getTime()) {
       current.lastUpdated = String(row.created_at ?? current.lastUpdated);
     }
@@ -89,8 +106,8 @@ export async function getTeamRankingEntries(): Promise<TeamRankingEntry[]> {
   return Array.from(grouped.values())
     .map((entry) => ({
       teamName: entry.teamName,
-      averagePoints: Number((entry.total / entry.count).toFixed(1)),
-      memberCount: entry.count,
+      averagePoints: Number((entry.total / Math.max(entry.count, entry.userKeys.size || 1)).toFixed(1)),
+      memberCount: Math.max(entry.userKeys.size, 1),
       lastUpdated: entry.lastUpdated,
     }))
     .sort((a, b) => b.averagePoints - a.averagePoints || a.teamName.localeCompare(b.teamName));
@@ -151,7 +168,7 @@ export async function getEpisodes(limit: number = 10): Promise<EpisodeEntry[]> {
 export async function toggleEpisodeLike(episodeId: string) {
   const client = getClient();
   if (!client) return false;
-  
+
   try {
     const { data: existing, error: checkError } = await client
       .from('episode_likes')
@@ -160,40 +177,44 @@ export async function toggleEpisodeLike(episodeId: string) {
       .single();
 
     if (checkError?.code !== 'PGRST116') {
-      // Like exists, delete it
       const { error: deleteError } = await client
         .from('episode_likes')
         .delete()
         .eq('episode_id', episodeId);
       if (deleteError) throw deleteError;
-      
-      // Decrement count
+
       const { error: updateError } = await client
         .from('episodes')
         .update({ likes_count: Math.max(0, (await getEpisodeCurrentLikes(episodeId)) - 1) })
         .eq('id', episodeId);
       if (updateError) throw updateError;
-      
-      return false; // Unliked
-    } else {
-      // Like doesn't exist, create it
-      const { error: insertError } = await client
-        .from('episode_likes')
-        .insert({ episode_id: episodeId });
-      if (insertError) throw insertError;
-      
-      // Increment count
-      const { error: updateError } = await client
-        .from('episodes')
-        .update({ likes_count: (await getEpisodeCurrentLikes(episodeId)) + 1 })
-        .eq('id', episodeId);
-      if (updateError) throw updateError;
-      
-      return true; // Liked
+
+      return false;
     }
+
+    const { error: insertError } = await client
+      .from('episode_likes')
+      .insert({ episode_id: episodeId });
+    if (insertError) throw insertError;
+
+    const { error: updateError } = await client
+      .from('episodes')
+      .update({ likes_count: (await getEpisodeCurrentLikes(episodeId)) + 1 })
+      .eq('id', episodeId);
+    if (updateError) throw updateError;
+
+    return true;
   } catch {
     return false;
   }
+}
+
+export async function resetEpisodes() {
+  const client = getClient();
+  if (!client) return false;
+  const { error } = await client.from('episodes').delete().neq('id', '00000000-0000-0000-0000-000000000000');
+  if (error) throw error;
+  return true;
 }
 
 async function getEpisodeCurrentLikes(episodeId: string): Promise<number> {

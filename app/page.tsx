@@ -5,7 +5,7 @@ import Image from 'next/image';
 import type { EpisodeEntry } from '../lib/supabase';
 import type { AnalyzeResult } from '../lib/analysis';
 import { GENRES, MBTI_QUESTIONS, PERSONALITY_TYPE_ROWS, makeRow, mbtiFor, personalityTypeOf, totalPoints, type Genre, type MbtiAnswer, type Period, type ScreenTimeRow } from '../lib/calculator';
-import { dedupeLeaderboardEntries, sortTeamRankingEntries } from '../lib/ranking';
+import { dedupeLeaderboardEntries, normalizeTeamName, sortTeamRankingEntries } from '../lib/ranking';
 
 const periodLabels: Record<Period, string> = { daily: '1日', average: '日平均', weekly: '1週間' };
 const APP_GENRES: Record<string, Genre> = { TikTok: 'TikTok', YouTube: 'YouTube', ゲーム: 'ゲーム', 'Twitter（現X）': 'Twitter（現X）', Spotify: '音楽系', 'Apple Music': '音楽系', ニコニコ動画: 'ニコニコ動画', Instagram: 'Instagram', BeReal: 'BeReal', Setlog: 'Setlog', 音楽系: '音楽系', 漫画系: '漫画系', ストリーミング配信系: 'ストリーミング配信系', '本・読書系': '本・読書系', '新聞・ニュース系': '新聞・ニュース系', '運動・フィットネス系': '運動・フィットネス系', '勉強・学習系': '勉強・学習系' };
@@ -62,6 +62,7 @@ export default function Home() {
   const [teamLeaderboard, setTeamLeaderboard] = useState<TeamRankingEntry[]>([]);
   const [episodes, setEpisodes] = useState<EpisodeEntry[]>([]);
   const [episodeText, setEpisodeText] = useState('');
+  const [isSavingCard, setIsSavingCard] = useState(false);
   const [rows, setRows] = useState<ScreenTimeRow[]>(createInitialRows());
   const [period, setPeriod] = useState<Period>('daily');
   const [answers, setAnswers] = useState<Record<number, MbtiAnswer>>({});
@@ -98,6 +99,11 @@ export default function Home() {
     return `conic-gradient(${segments.join(', ')})`;
   }, [impactRows, impactTotal]);
   const averagePoints = leaderboard.length === 0 ? null : leaderboard.reduce((sum, entry) => sum + entry.points, 0) / leaderboard.length;
+  const knownTeamNames = useMemo(() => Array.from(new Set([
+    ...teamLeaderboard.map((entry) => entry.teamName.trim()).filter(Boolean),
+    ...leaderboard.filter((entry) => entry.name.includes('-')).map((entry) => entry.name.split('-')[0].trim()).filter(Boolean),
+    teamName.trim(),
+  ])).sort((a, b) => a.localeCompare(b, 'ja')), [leaderboard, teamLeaderboard, teamName]);
   const mbtiRanking = useMemo(() => {
     const counts = new Map<string, number>();
     for (const entry of leaderboard) {
@@ -207,14 +213,57 @@ export default function Home() {
     window.localStorage.removeItem(TEAM_LEADERBOARD_KEY);
   }
   function updateAppName(id: string, appName: string) { updateRow(id, { appName, genre: APP_GENRES[appName] || '未分類' }); }
+  function mergeLocalTeamEntries(entries: TeamRankingEntry[], nextTeamName: string, points: number): TeamRankingEntry[] {
+    const grouped = new Map<string, { teamName: string; total: number; count: number; lastUpdated: string }>();
+
+    for (const entry of entries) {
+      const key = normalizeTeamName(entry.teamName);
+      if (!key) continue;
+      const current = grouped.get(key) ?? { teamName: entry.teamName.trim(), total: 0, count: 0, lastUpdated: entry.lastUpdated };
+      current.total += entry.averagePoints * entry.memberCount;
+      current.count += entry.memberCount;
+      if (new Date(entry.lastUpdated).getTime() > new Date(current.lastUpdated).getTime()) {
+        current.lastUpdated = entry.lastUpdated;
+      }
+      grouped.set(key, current);
+    }
+
+    const nextKey = normalizeTeamName(nextTeamName);
+    const existing = grouped.get(nextKey) ?? { teamName: nextTeamName.trim(), total: 0, count: 0, lastUpdated: new Date().toISOString() };
+    existing.total += points;
+    existing.count += 1;
+    existing.lastUpdated = new Date().toISOString();
+    grouped.set(nextKey, existing);
+
+    return Array.from(grouped.values())
+      .map((entry) => ({
+        teamName: entry.teamName || nextTeamName.trim(),
+        averagePoints: Number((entry.total / Math.max(entry.count, 1)).toFixed(1)),
+        memberCount: Math.max(entry.count, 1),
+        lastUpdated: entry.lastUpdated,
+      }))
+      .sort((a, b) => b.averagePoints - a.averagePoints || a.teamName.localeCompare(b.teamName));
+  }
+
   async function showResult() {
     setError('');
     try {
       const response = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nickname: name.trim(), teamName: teamName.trim(), rows, period, answers: Object.values(answers) }) });
       if (!response.ok) throw new Error('分析に失敗しました');
       const result = await response.json() as AnalyzeResult & { rankingSaved?: boolean; teamRankingSaved?: boolean };
+      const localEntry: LeaderboardEntry = { id: crypto.randomUUID(), name: name.trim().slice(0, 30), points: result.total, mbti: result.mbti, createdAt: new Date().toISOString() };
+      const nextLeaderboard = dedupeLeaderboardEntries([...leaderboard, localEntry]).sort((a, b) => b.points - a.points).slice(0, 50);
+      setLeaderboard(nextLeaderboard);
+      window.localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(nextLeaderboard));
+
+      if (teamName.trim()) {
+        const nextTeamLeaderboard = mergeLocalTeamEntries(teamLeaderboard, teamName.trim(), result.total);
+        setTeamLeaderboard(nextTeamLeaderboard);
+        window.localStorage.setItem(TEAM_LEADERBOARD_KEY, JSON.stringify(nextTeamLeaderboard));
+      }
+
       setAnalysisResult(result);
-      if (result.rankingSaved) {
+      if (result.rankingSaved || result.teamRankingSaved) {
         const rankingResponse = await fetch('/api/ranking');
         if (rankingResponse.ok) {
           const data = await rankingResponse.json() as RankingResponse;
@@ -251,23 +300,176 @@ export default function Home() {
     }
   }
 
+  async function resetEpisodes() {
+    const confirmed = window.confirm('ドパガキエピソードをリセットしますか？');
+    if (!confirmed) return;
+
+    try {
+      const response = await fetch('/api/episodes', { method: 'DELETE' });
+      if (!response.ok) throw new Error('エピソードのリセットに失敗しました');
+      setEpisodes([]);
+      setError('');
+    } catch {
+      setError('エピソードのリセットに失敗しました。');
+    }
+  }
+
   async function toggleLike(episodeId: string) {
+    const previousEpisodes = episodes;
+    const currentEntry = previousEpisodes.find((entry) => entry.id === episodeId);
+    if (!currentEntry) return;
+
+    const nextLiked = !currentEntry.userLiked;
+    const nextCount = Math.max(0, currentEntry.likesCount + (nextLiked ? 1 : -1));
+
+    setEpisodes((current) => current.map((entry) => {
+      if (entry.id !== episodeId) return entry;
+      return { ...entry, userLiked: nextLiked, likesCount: nextCount };
+    }));
+
     try {
       const response = await fetch('/api/episodes', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ episodeId }),
       });
-      if (!response.ok) throw new Error('ハート操作に失敗しました');
-      
-      // 投稿一覧をリロード
+      if (!response.ok) {
+        setEpisodes(previousEpisodes);
+        throw new Error('ハート操作に失敗しました');
+      }
+
+      const data = await response.json() as { liked?: boolean };
+      const serverLiked = Boolean(data.liked);
+
       const getResponse = await fetch('/api/episodes');
       if (getResponse.ok) {
-        const data = await getResponse.json() as { entries?: EpisodeEntry[] };
-        setEpisodes(data.entries ?? []);
+        const result = await getResponse.json() as { entries?: EpisodeEntry[] };
+        setEpisodes((result.entries ?? []).map((entry) => ({
+          ...entry,
+          userLiked: entry.id === episodeId ? serverLiked : false,
+        })));
+      } else {
+        setEpisodes((current) => current.map((entry) => {
+          if (entry.id !== episodeId) return entry;
+          return { ...entry, userLiked: serverLiked, likesCount: nextCount };
+        }));
       }
     } catch {
-      // エラーを無視（ハート操作の失敗）
+      setEpisodes(previousEpisodes);
+    }
+  }
+
+  function saveMyCard() {
+    if (isSavingCard) return;
+    setIsSavingCard(true);
+
+    try {
+      const saveName = (name.trim() || '匿名ユーザー').slice(0, 20);
+      const saveTeam = (teamName.trim() || '無所属').slice(0, 20);
+      const canvas = document.createElement('canvas');
+      const cardWidth = 900;
+      const cardHeight = 1200;
+      canvas.width = cardWidth;
+      canvas.height = cardHeight;
+      const context = canvas.getContext('2d');
+      if (!context) {
+        setIsSavingCard(false);
+        return;
+      }
+
+      context.fillStyle = '#dfeee6';
+      context.fillRect(0, 0, cardWidth, cardHeight);
+
+      context.fillStyle = 'rgba(255,255,255,0.82)';
+      context.fillRect(36, 36, cardWidth - 72, cardHeight - 72);
+
+      context.strokeStyle = '#1d5440';
+      context.lineWidth = 4;
+      context.strokeRect(36, 36, cardWidth - 72, cardHeight - 72);
+
+      context.fillStyle = '#215a4c';
+      context.font = '700 24px "Noto Sans JP", sans-serif';
+      context.fillText('DOPAGAKI CHECKER', 72, 120);
+
+      context.fillStyle = '#1d5440';
+      context.font = '900 52px "Noto Sans JP", sans-serif';
+      context.fillText('MY ドパガキカード', 72, 186);
+
+      context.fillStyle = '#dff5ea';
+      context.fillRect(72, 230, cardWidth - 144, 820);
+      context.strokeStyle = '#2bb673';
+      context.strokeRect(72, 230, cardWidth - 144, 820);
+
+      context.fillStyle = '#2c7b60';
+      context.font = '700 22px "Noto Sans JP", sans-serif';
+      context.fillText('自己紹介', 108, 300);
+
+      context.fillStyle = '#123f36';
+      context.font = '900 62px "Noto Sans JP", sans-serif';
+      context.fillText(saveName, 108, 430);
+
+      context.fillStyle = '#5b726d';
+      context.font = '700 24px "Noto Sans JP", sans-serif';
+      context.fillText(`チーム: ${saveTeam}`, 108, 504);
+
+      context.fillStyle = '#fff4bc';
+      context.fillRect(108, 560, cardWidth - 264, 118);
+      context.strokeStyle = '#1d5440';
+      context.strokeRect(108, 560, cardWidth - 264, 118);
+
+      context.fillStyle = '#415d59';
+      context.font = '700 22px "Noto Sans JP", sans-serif';
+      context.fillText('Dp値', 146, 620);
+
+      context.fillStyle = '#123f36';
+      context.font = '900 62px "Noto Sans JP", sans-serif';
+      const dpValueText = displayTotal.toFixed(1);
+      context.fillText(dpValueText, 146, 690);
+      context.font = '700 24px "Noto Sans JP", sans-serif';
+      context.fillText('Dp', 146 + context.measureText(dpValueText).width + 12, 690);
+
+      context.fillStyle = '#1cb974';
+      context.fillRect(108, 710, 180, 74);
+      context.fillStyle = '#ffffff';
+      context.font = '900 24px "Noto Sans JP", sans-serif';
+      context.textAlign = 'center';
+      context.fillText(dpRank, 198, 758);
+      context.textAlign = 'left';
+
+      context.fillStyle = '#ffffff';
+      context.strokeStyle = '#1d5440';
+      context.lineWidth = 3;
+      context.fillRect(330, 710, 440, 74);
+      context.strokeRect(330, 710, 440, 74);
+      context.fillStyle = '#123f36';
+      context.font = '900 24px "Noto Sans JP", sans-serif';
+      context.fillText(`ドパガキMBTI: ${displayMbti}`, 360, 758);
+
+      context.fillStyle = '#2c7b60';
+      context.font = '700 22px "Noto Sans JP", sans-serif';
+      context.fillText('DOPAGAKI CHECKER', 108, 1010);
+
+      context.fillStyle = '#5b726d';
+      context.font = '18px "Noto Sans JP", sans-serif';
+      context.fillText('#ドパガキ #MBTI #自分のタイプ', 108, 1060);
+
+      const link = document.createElement('a');
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          setIsSavingCard(false);
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        link.href = url;
+        link.download = `my-dopagaki-card-${saveName.replace(/\s+/g, '-').toLowerCase()}.png`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        setIsSavingCard(false);
+      }, 'image/png', 0.92);
+    } catch {
+      setIsSavingCard(false);
     }
   }
 
@@ -275,7 +477,8 @@ export default function Home() {
     <header className="topbar"><div className="brand-mark"><Image src="/logo.png" alt="ドパガキチェッカー" width={180} height={100} priority /></div><div><p className="eyebrow">SCREEN TIME CHECK</p><h1>ドパガキチェッカー</h1></div><span className="version">v1.0</span></header>
     {screen === 'upload' && <section className="intro"><p className="kicker">そこのドパガキ、止まりなさい！</p><h2>君のドパり具合、<br /><em>知りたくないか？</em></h2><p className="lead">アプリ名と使用時間を入力し、あなたのドパり具合を可視化しましょう。</p>
       <label className="name-field">あなたの名前<input aria-label="名前" value={name} maxLength={30} placeholder="ニックネーム" onChange={(event) => setName(event.target.value)} /></label>
-      <label className="name-field">チーム名<input aria-label="チーム名" value={teamName} maxLength={30} placeholder="チーム名" onChange={(event) => setTeamName(event.target.value)} /></label>
+      <label className="name-field">チーム名<input aria-label="チーム名" value={teamName} maxLength={30} placeholder="チーム名" list="team-name-suggestions" onChange={(event) => setTeamName(event.target.value)} /></label>
+      <datalist id="team-name-suggestions">{knownTeamNames.map((knownTeam) => <option key={knownTeam} value={knownTeam} />)}</datalist>
       {error && <p className="error" role="alert">{error}</p>}
       <button className="button button-primary full" disabled={!name.trim()} onClick={() => setScreen('review')}>入力をはじめる　→</button>
       <p className="privacy">名前と診断結果は、この端末のランキング表示にのみ保存されます。</p>
@@ -283,9 +486,9 @@ export default function Home() {
       <div className="leaderboard"><div className="leaderboard-heading"><div><p className="kicker">MBTI RANKING</p><h3>ドパガキMBTIランキング</h3></div><div className="leaderboard-tools"><span>{mbtiRanking.length} TYPES</span></div></div>{mbtiTop ? <><div className="mbti-rank-summary"><strong>1位</strong><span>{mbtiTop.mbti}</span><em>{mbtiTop.count}人</em></div><ol>{mbtiRanking.slice(0, 5).map((entry, index) => <li key={entry.mbti}><b>{index + 1}</b><span>{entry.mbti}</span><strong>{entry.count}人</strong></li>)}</ol></> : <p className="empty-ranking">まだMBTIのデータがありません。</p>}<small>どのタイプが多いかをまとめています。</small></div>
       <div className="leaderboard"><div className="leaderboard-heading"><div><p className="kicker">RANK DISTRIBUTION</p><h3>ドパ度の割合</h3></div><div className="leaderboard-tools"><span>{leaderboard.length}人</span></div></div>{leaderboard.length === 0 ? <p className="empty-ranking">まだ結果がありません。</p> : <div className="distribution-wrap"><div className="distribution-chart" style={{ background: rankDistribution.gradient }}><div className="distribution-center"><strong>{leaderboard.length}</strong><span>人</span></div></div><ul className="distribution-legend">{rankDistribution.items.map((item) => <li key={item.label}><span className="legend-swatch" style={{ background: ['#9eddf8', '#f2d46b', '#e38db9', '#7a2c75'][['セロガキ', 'ドパガキ予備軍', 'ドパガキ', 'ドパ神'].indexOf(item.label)] }} /> <div><strong>{item.label}</strong><small>{item.percentage}% ({item.count}人)</small></div></li>)}</ul></div>}<small>セロガキ〜ドパ神の分布です。</small></div>
       <div className="leaderboard"><div className="leaderboard-heading"><div><p className="kicker">TEAM RANKING</p><h3>チーム平均ランキング</h3></div><div className="leaderboard-tools"><span>BEST 10</span><button className="mini-reset-button" onClick={() => void resetRankings()}>リセット</button></div></div>{teamLeaderboard.length === 0 ? <p className="empty-ranking">まだチームランキングがありません。</p> : <><ol>{teamLeaderboard.map((entry, index) => <li key={`${entry.teamName}-${index}`}><b>{index + 1}</b><span>{entry.teamName}</span><strong>{entry.averagePoints.toFixed(1)} Dp</strong><code>{entry.memberCount}人</code></li>)}</ol></>}<small>チームごとの平均 Dp で並びます。</small></div>
-      <div className="episode-section"><h3>ドパガキエピソード</h3>
+      <div className="episode-section"><div className="leaderboard-heading"><div><p className="kicker">EPISODE</p><h3>ドパガキエピソード</h3></div><button className="mini-reset-button" onClick={() => void resetEpisodes()}>リセット</button></div>
         <div className="episode-form"><textarea value={episodeText} onChange={(event) => setEpisodeText(event.target.value)} rows={3} placeholder="例：深夜の3時間、気づいたらYouTubeに吸い込まれていた..." maxLength={300} /><button className="button button-dark" onClick={() => void submitEpisode()}>投稿する</button></div>
-        <div className="episode-list">{episodes.length === 0 ? <p className="empty-ranking">まだ投稿がありません。あなたのドパガキエピソードを残そう。</p> : episodes.map((entry) => <article className="episode-item" key={entry.id}><div className="episode-header"><strong>{entry.nickname}</strong><span>{entry.teamName}</span></div><p>{entry.content}</p><div className="episode-footer"><span>{entry.dpValue.toFixed(1)} Dp</span><span>{new Date(entry.createdAt).toLocaleDateString('ja-JP')}</span><button className="heart-button" onClick={() => void toggleLike(entry.id)}>❤ {entry.likesCount}</button></div></article>)}</div>
+        <div className="episode-list">{episodes.length === 0 ? <p className="empty-ranking">まだ投稿がありません。あなたのドパガキエピソードを残そう。</p> : episodes.map((entry) => <article className="episode-item" key={entry.id}><div className="episode-header"><strong>{entry.nickname}</strong><span>{entry.teamName}</span></div><p>{entry.content}</p><div className="episode-footer"><span>{entry.dpValue.toFixed(1)} Dp</span><span>{new Date(entry.createdAt).toLocaleDateString('ja-JP')}</span><button className="heart-button" onClick={() => void toggleLike(entry.id)} aria-pressed={Boolean(entry.userLiked)}>❤ {entry.likesCount}</button></div></article>)}</div>
       </div>
     </section>}
 
@@ -314,103 +517,7 @@ export default function Home() {
       <div className="result-block"><h3>計算の内訳</h3>{rows.map((row) => <div className="breakdown" key={row.id}><div><strong>{row.appName}</strong><span>{row.hours.toFixed(2)}時間 × {row.rate} Dp</span></div><b className={row.points < 0 ? 'negative' : ''}>{row.points >= 0 ? '+' : ''}{row.points.toFixed(1)}</b></div>)}</div>
       <div className="result-block impact-block"><h3>影響が大きいアプリ</h3><div className="impact-chart-wrap"><div className="impact-donut" style={{ background: impactChart }}><div className="impact-donut-center"><strong>{impactRows[0]?.appName || 'アプリなし'}</strong><span>{impactRows[0]?.points.toFixed(1) ?? '0.0'} Dp</span></div></div><div className="impact-legend">{impactRows.map((row, index) => <div className="impact-legend-item" key={row.id}><span className="impact-swatch" style={{ background: ['#20b870', '#53d49a', '#cfe7d9'][index % 3] }} /> <div><strong>{row.appName}</strong><small>{row.points.toFixed(1)} Dp</small></div></div>)}</div></div></div>
       <div className="insight-block"><p className="kicker">PERSONAL INSIGHT</p><h3>AI分析</h3><p>{insight.analysis}</p><div className="first-step"><strong>改善の第一歩</strong><span>{insight.firstStep}</span></div><small>入力したDpとアンケート回答をもとにした、娯楽目的の提案です。</small></div>
-      <div className="result-actions"><button className="button button-outline" onClick={() => {
-        const saveName = (name.trim() || '匿名ユーザー').slice(0, 20);
-        const saveTeam = (teamName.trim() || '無所属').slice(0, 20);
-        const canvas = document.createElement('canvas');
-        canvas.width = 1200;
-        canvas.height = 1600;
-        const context = canvas.getContext('2d');
-        if (!context) return;
-
-        const gradient = context.createLinearGradient(0, 0, 1200, 1600);
-        gradient.addColorStop(0, '#dfeee6');
-        gradient.addColorStop(0.45, '#dce7ee');
-        gradient.addColorStop(1, '#cfe2d8');
-        context.fillStyle = gradient;
-        context.fillRect(0, 0, canvas.width, canvas.height);
-
-        context.fillStyle = 'rgba(255,255,255,0.72)';
-        context.fillRect(80, 80, 1040, 1440);
-        context.strokeStyle = '#1d5440';
-        context.lineWidth = 4;
-        context.strokeRect(80, 80, 1040, 1440);
-
-        context.fillStyle = '#215a4c';
-        context.font = '700 34px "Noto Sans JP", sans-serif';
-        context.letterSpacing = '8px';
-        context.fillText('DOPAGAKI CHECKER', 120, 180);
-
-        context.fillStyle = '#1d5440';
-        context.font = '900 76px "Noto Sans JP", sans-serif';
-        context.fillText('MY ドパガキカード', 120, 250);
-
-        context.fillStyle = '#dff5ea';
-        context.fillRect(120, 300, 960, 1060);
-        context.strokeStyle = '#2bb673';
-        context.strokeRect(120, 300, 960, 1060);
-
-        context.fillStyle = '#2c7b60';
-        context.font = '700 28px "Noto Sans JP", sans-serif';
-        context.fillText('自己紹介', 160, 390);
-
-        context.fillStyle = '#123f36';
-        context.font = '900 96px "Noto Sans JP", sans-serif';
-        context.fillText(saveName, 160, 530);
-
-        context.fillStyle = '#5b726d';
-        context.font = '700 34px "Noto Sans JP", sans-serif';
-        context.fillText(`チーム: ${saveTeam}`, 160, 620);
-
-        context.fillStyle = '#fff4bc';
-        context.fillRect(160, 690, 820, 170);
-        context.strokeStyle = '#1d5440';
-        context.strokeRect(160, 690, 820, 170);
-
-        context.fillStyle = '#415d59';
-        context.font = '700 28px "Noto Sans JP", sans-serif';
-        context.fillText('Dp値', 200, 760);
-
-        context.fillStyle = '#123f36';
-        context.font = '900 88px "Noto Sans JP", sans-serif';
-        const dpValueText = displayTotal.toFixed(1);
-        const dpValueWidth = context.measureText(dpValueText).width;
-        context.fillText(dpValueText, 200, 835);
-        context.font = '700 34px "Noto Sans JP", sans-serif';
-        context.fillText('Dp', 200 + dpValueWidth + 16, 835);
-
-        context.fillStyle = '#1cb974';
-        context.fillRect(160, 900, 270, 92);
-        context.fillStyle = '#ffffff';
-        context.font = '900 30px "Noto Sans JP", sans-serif';
-        context.textAlign = 'center';
-        context.fillText(dpRank, 295, 962);
-        context.textAlign = 'left';
-
-        context.fillStyle = '#ffffff';
-        context.strokeStyle = '#1d5440';
-        context.lineWidth = 3;
-        context.fillRect(470, 900, 510, 92);
-        context.strokeRect(470, 900, 510, 92);
-        context.fillStyle = '#123f36';
-        context.font = '900 30px "Noto Sans JP", sans-serif';
-        context.fillText(`ドパガキMBTI: ${displayMbti}`, 510, 962);
-
-        context.fillStyle = '#2c7b60';
-        context.font = '700 28px "Noto Sans JP", sans-serif';
-        context.fillText('DOPAGAKI CHECKER', 160, 1100);
-
-        context.fillStyle = '#5b726d';
-        context.font = '26px "Noto Sans JP", sans-serif';
-        context.fillText('#ドパガキ #MBTI #自分のタイプ', 160, 1160);
-
-        const link = document.createElement('a');
-        link.href = canvas.toDataURL('image/png');
-        link.download = `my-dopagaki-card-${saveName.replace(/\s+/g, '-').toLowerCase()}.png`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      }}>myドパガキカードを保存する</button></div><p className="disclaimer">これは娯楽目的の診断です。医学的・心理学的な診断ではありません。</p><button className="text-button" onClick={reset}>もう一度診断する</button>
+      <div className="result-actions"><button className="button button-outline" disabled={isSavingCard} onClick={() => saveMyCard()}>{isSavingCard ? '保存中...' : 'myドパガキカードを保存する'}</button></div><p className="disclaimer">これは娯楽目的の診断です。医学的・心理学的な診断ではありません。</p><button className="text-button" onClick={reset}>もう一度診断する</button>
     </section>}
     <footer>© DOPAGAKI CHECKER　/　遊びとしてお楽しみください</footer>
   </main>;

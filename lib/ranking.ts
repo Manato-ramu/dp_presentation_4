@@ -13,6 +13,14 @@ export type TeamRankingEntry = {
   lastUpdated: string;
 };
 
+export function normalizeTeamName(value: string): string {
+  return value
+    .normalize('NFKC')
+    .replace(/[\s\u3000]+/g, '')
+    .trim()
+    .toLowerCase();
+}
+
 export function dedupeLeaderboardEntries(entries: LeaderboardEntry[]): LeaderboardEntry[] {
   const bestByName = new Map<string, LeaderboardEntry>();
 
