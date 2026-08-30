@@ -426,16 +426,22 @@ export default function Home() {
       context.strokeStyle = '#1d5440';
       context.strokeRect(108, 560, cardWidth - 264, 118);
 
+      const dpLabel = 'Dp値';
+      const dpValueText = displayTotal.toFixed(1);
+      const labelWidth = context.measureText(dpLabel).width;
+      const rowStartX = 146;
+      const rowY = 625;
+      const valueBoxWidth = cardWidth - 264 - 108;
+      const valueMaxWidth = Math.max(80, valueBoxWidth - labelWidth - 38);
+      const dpValueTextFit = clampText(dpValueText, valueMaxWidth, '900 62px "Noto Sans JP", sans-serif');
+
       context.fillStyle = '#415d59';
       context.font = '700 22px "Noto Sans JP", sans-serif';
-      context.fillText('Dp値', 146, 620);
+      context.fillText(dpLabel, rowStartX, rowY);
 
       context.fillStyle = '#123f36';
       context.font = '900 62px "Noto Sans JP", sans-serif';
-      const dpValueText = displayTotal.toFixed(1);
-      context.fillText(dpValueText, 146, 690);
-      context.font = '700 24px "Noto Sans JP", sans-serif';
-      context.fillText('Dp', 146 + context.measureText(dpValueText).width + 12, 690);
+      context.fillText(dpValueTextFit, rowStartX + labelWidth + 18, rowY + 4);
 
       context.fillStyle = '#1cb974';
       context.fillRect(108, 710, 180, 74);
