@@ -5,6 +5,7 @@ import Image from 'next/image';
 import type { EpisodeEntry } from '../lib/supabase';
 import type { AnalyzeResult } from '../lib/analysis';
 import { GENRES, MBTI_QUESTIONS, PERSONALITY_TYPE_ROWS, makeRow, mbtiFor, personalityTypeOf, totalPoints, type Genre, type MbtiAnswer, type Period, type ScreenTimeRow } from '../lib/calculator';
+import { fitTextToWidth } from '../lib/canvasText';
 import { dedupeLeaderboardEntries, normalizeTeamName, sortTeamRankingEntries } from '../lib/ranking';
 
 const periodLabels: Record<Period, string> = { daily: '1日', average: '日平均', weekly: '1週間' };
@@ -364,8 +365,8 @@ export default function Home() {
     setIsSavingCard(true);
 
     try {
-      const saveName = (name.trim() || '匿名ユーザー').slice(0, 20);
-      const saveTeam = (teamName.trim() || '無所属').slice(0, 20);
+      const saveName = (name.trim() || '匿名ユーザー').slice(0, 18);
+      const saveTeam = (teamName.trim() || '無所属').slice(0, 18);
       const canvas = document.createElement('canvas');
       const cardWidth = 900;
       const cardHeight = 1200;
@@ -376,6 +377,12 @@ export default function Home() {
         setIsSavingCard(false);
         return;
       }
+
+      const clampText = (text: string, maxWidth: number, font: string, fallback = text) => {
+        context.font = font;
+        if (context.measureText(text).width <= maxWidth) return text;
+        return fitTextToWidth(context, text, maxWidth);
+      };
 
       context.fillStyle = '#dfeee6';
       context.fillRect(0, 0, cardWidth, cardHeight);
@@ -406,11 +413,13 @@ export default function Home() {
 
       context.fillStyle = '#123f36';
       context.font = '900 62px "Noto Sans JP", sans-serif';
-      context.fillText(saveName, 108, 430);
+      const safeName = clampText(saveName, 430, '900 62px "Noto Sans JP", sans-serif');
+      context.fillText(safeName, 108, 430);
 
       context.fillStyle = '#5b726d';
       context.font = '700 24px "Noto Sans JP", sans-serif';
-      context.fillText(`チーム: ${saveTeam}`, 108, 504);
+      const safeTeam = clampText(`チーム: ${saveTeam}`, 440, '700 24px "Noto Sans JP", sans-serif');
+      context.fillText(safeTeam, 108, 504);
 
       context.fillStyle = '#fff4bc';
       context.fillRect(108, 560, cardWidth - 264, 118);
@@ -443,7 +452,9 @@ export default function Home() {
       context.strokeRect(330, 710, 440, 74);
       context.fillStyle = '#123f36';
       context.font = '900 24px "Noto Sans JP", sans-serif';
-      context.fillText(`ドパガキMBTI: ${displayMbti}`, 360, 758);
+      const mbtiLabel = `ドパガキMBTI: ${displayMbti}`;
+      const safeMbti = clampText(mbtiLabel, 360, '900 24px "Noto Sans JP", sans-serif');
+      context.fillText(safeMbti, 360, 758);
 
       context.fillStyle = '#2c7b60';
       context.font = '700 22px "Noto Sans JP", sans-serif';

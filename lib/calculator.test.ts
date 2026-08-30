@@ -3,6 +3,7 @@ import { POST } from '../app/api/analyze/route';
 import { DELETE as deleteEpisodes, POST as postEpisode } from '../app/api/episodes/route';
 import { DELETE } from '../app/api/ranking/route';
 import { analyze } from './analysis';
+import { fitTextToWidth } from './canvasText';
 import { dailyHours, makeRow, mbtiFor, parseDuration, personalityTypeOf, totalPoints } from './calculator';
 import { normalizeTeamName, sortTeamRankingEntries } from './ranking';
 
@@ -140,5 +141,16 @@ describe('ドパガキ計算', () => {
   it('チーム名の空白や表記ゆれを正規化し、同一人物の重複を人数計上しない', () => {
     expect(normalizeTeamName('  Aチーム  ')).toBe('aチーム');
     expect(normalizeTeamName('A　チーム')).toBe('aチーム');
+  });
+
+  it('canvasの文字列は指定幅に収まるように省略する', () => {
+    const veryLongText = 'ドパガキMBTI: FSRN';
+    const fakeContext = { measureText: (value: string) => ({ width: value.length * 14 }) } as CanvasRenderingContext2D;
+
+    const shortened = fitTextToWidth(fakeContext, veryLongText, 120);
+    expect(shortened.endsWith('…')).toBe(true);
+    expect(shortened.length).toBeLessThan(veryLongText.length);
+    expect(fakeContext.measureText(shortened).width).toBeLessThanOrEqual(120);
+    expect(fitTextToWidth(fakeContext, 'チームA', 180)).toBe('チームA');
   });
 });
